@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
   import { displayPath, fmtSize, mediaTypeOf, rootFromEntryPath, sameRootPath, visibleEntries } from './format'
 import { decideDrop } from './gesture'
 import { MARKER } from './workspace'
@@ -439,11 +440,14 @@ export function Panel(props: {
       setSelected(new Set([target.rel]))
       setSelAnchor(target.rel)
     }
-    const rect = panelRootRef.current?.getBoundingClientRect()
+    const viewportW = typeof window !== 'undefined' ? window.innerWidth : clientX
+    const viewportH = typeof window !== 'undefined' ? window.innerHeight : clientY
+    const menuW = 156
+    const menuH = 210
     setOpError(null)
     setMenu({
-      x: rect ? Math.max(4, Math.min(clientX - rect.left, Math.max(4, rect.width - 156))) : clientX,
-      y: rect ? Math.max(4, Math.min(clientY - rect.top, Math.max(4, rect.height - 176))) : clientY,
+      x: Math.max(8, Math.min(clientX, Math.max(8, viewportW - menuW))),
+      y: Math.max(8, Math.min(clientY, Math.max(8, viewportH - menuH))),
       target,
     })
   }
@@ -1250,8 +1254,8 @@ export function Panel(props: {
       ) : tab === 'preview' ? (
         <div className={C('dshwe-tabbody')}>{pv ?? <div className={C('dshwe-empty')}><div className={C('dshwe-empty-ico')}><svg viewBox="0 0 16 16" width={17} height={17} aria-hidden="true"><path d="M1.5 8s2.6-4.5 6.5-4.5S14.5 8 14.5 8 11.9 12.5 8 12.5 1.5 8 1.5 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" fill="none" stroke="currentColor" strokeWidth={1.3} strokeLinejoin="round" /></svg></div><div>{tr('preview.empty')}</div></div>}</div>
       ) : <div className={C('dshwe-tabbody')}><SettingsView onChange={setCfg} onReset={resetCfg} /></div>}
-      {menu !== null ? (
-        <div ref={menuRef} role="menu" className={C('dshwe-menu')} style={{ left: menu.x, top: menu.y }}>
+      {menu !== null && typeof document !== 'undefined' ? createPortal(
+        <div ref={menuRef} data-dshwe-menu="" role="menu" className={C('dshwe-menu')} style={{ left: menu.x, top: menu.y }}>
           <button type="button" role="menuitem" disabled={selected.size === 0 && menu.target === null} onClick={() => copySelection('copy')}>{tr('ops.copy')}</button>
           <button type="button" role="menuitem" disabled={selected.size === 0 && menu.target === null} onClick={() => copySelection('cut')}>{tr('ops.cut')}</button>
           {menu.target === null || menu.target.type === 'directory' ? (
@@ -1264,7 +1268,8 @@ export function Panel(props: {
           <button type="button" role="menuitem" className={C('dshwe-menu-danger')}
             disabled={selected.size === 0 && menu.target === null}
             onClick={() => void deleteSelection()}>{tr('ops.delete')}</button>
-        </div>
+        </div>,
+        document.body
       ) : null}
     </div>
   )

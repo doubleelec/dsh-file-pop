@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-21
+
+- **右键菜单定位/点击修复** — 菜单改为 portal 到 document.body，并用视口坐标固定定位，避免桌面端菜单被弹窗裁切或显示在窗口底部；点击菜单项时不再误触发抽屉外部点击关闭。/ Fixed context menu positioning/click handling: menu is portaled to document.body with viewport-fixed positioning so it is not clipped or shown at the bottom on desktop, and menu clicks no longer close the drawer via outside-click handling.
+
 ## [0.16.0] - 2026-12-19
 
 - **右键文件操作** — 文件树新增右键菜单：复制/剪切/粘贴/改名（行内编辑）/删除（确认后执行，支持多选与目录递归）；粘贴落到右键所在目录（空白处落当前根目录），支持多选与跨目录移动。宿主新增 `rename`/`copy`/`move`/`delete` 路由，统一根约束、同名拒绝、拒绝目录自嵌套，操作前全量预检。/ Right-click file operations: copy/cut/paste/rename (inline editing)/delete (confirmed, multi-select and recursive) from the tree context menu; paste into the right-clicked folder (or current root on empty space), with multi-select and cross-folder moves. New host `rename`/`copy`/`move`/`delete` routes share root confinement, refuse existing names and self-nesting, and preflight every source before any write.
