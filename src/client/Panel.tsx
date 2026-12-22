@@ -937,7 +937,7 @@ export function Panel(props: {
     const isPreviewActive = preview?.entry.rel === entry.rel
     return (
       <div key={entry.rel} role="button" tabIndex={0}
-        data-dshwe-row="" data-dshwe-rel={entry.rel} data-dshwe-type={entry.type}
+        data-dshwe-row="" data-text-interaction-exclude="" data-dshwe-rel={entry.rel} data-dshwe-type={entry.type}
         className={C('dshwe-row') + (isDir ? ` ${C('dshwe-row-dir')}` : ` ${C('dshwe-row-file')}`) + (isSel ? ` ${C('dshwe-row-sel')}` : '') + (isPreviewActive ? ` ${C('dshwe-row-active')}` : '') + (dropTarget === entry.rel ? ` ${C('dshwe-row-drop-target')}` : '')}
         style={{ paddingLeft: 10 + depth * 16 }}
         title={isDir ? undefined : tr('row.tip')}
@@ -1171,7 +1171,7 @@ export function Panel(props: {
           </button>
         </div>
       ) : null}
-      <div ref={treeRef} data-testid="file-tree" className={C('dshwe-tree')}
+      <div ref={treeRef} data-testid="file-tree" className={C('dshwe-tree')} data-text-interaction-exclude=""
         onContextMenu={(ev) => openMenuAt(ev, null)}
         onScroll={(e) => { treeScrollRef.current = e.currentTarget.scrollTop }}>{body}</div>
       {selected.size > 0 ? (
@@ -1185,7 +1185,7 @@ export function Panel(props: {
   )
 
   return (
-    <div ref={panelRootRef} className={C('dshwe-panel')}>
+    <div ref={panelRootRef} className={C('dshwe-panel')} data-text-interaction-exclude="">
       <div className={C('dshwe-head')}>
         <span className={C('dshwe-head-ico')}>
           <svg viewBox="0 0 16 16" width={17} height={17} aria-hidden="true"><path d={"M2 4h12v9H2z"} fill="currentColor" /></svg>
@@ -1255,7 +1255,7 @@ export function Panel(props: {
         <div className={C('dshwe-tabbody')}>{pv ?? <div className={C('dshwe-empty')}><div className={C('dshwe-empty-ico')}><svg viewBox="0 0 16 16" width={17} height={17} aria-hidden="true"><path d="M1.5 8s2.6-4.5 6.5-4.5S14.5 8 14.5 8 11.9 12.5 8 12.5 1.5 8 1.5 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" fill="none" stroke="currentColor" strokeWidth={1.3} strokeLinejoin="round" /></svg></div><div>{tr('preview.empty')}</div></div>}</div>
       ) : <div className={C('dshwe-tabbody')}><SettingsView onChange={setCfg} onReset={resetCfg} /></div>}
       {menu !== null && typeof document !== 'undefined' ? createPortal(
-        <div ref={menuRef} data-dshwe-menu="" role="menu" className={C('dshwe-menu')} style={{ left: menu.x, top: menu.y }}>
+        <div ref={menuRef} data-dshwe-menu="" data-text-interaction-exclude="" role="menu" className={C('dshwe-menu')} style={{ left: menu.x, top: menu.y }}>
           <button type="button" role="menuitem" disabled={selected.size === 0 && menu.target === null} onClick={() => copySelection('copy')}>{tr('ops.copy')}</button>
           <button type="button" role="menuitem" disabled={selected.size === 0 && menu.target === null} onClick={() => copySelection('cut')}>{tr('ops.cut')}</button>
           {menu.target === null || menu.target.type === 'directory' ? (
