@@ -1025,24 +1025,28 @@ export function Panel(props: {
     const hostTarget = hostMenuTarget(entry)
     const useHostMenu = !!ctxMenu && !!getHostContextMenus() && !!hostTarget
     const menuTriggerProps = useHostMenu && ctxMenu
-      ? ctxMenu.getTriggerProps(() => hostTarget, {
+      ? ctxMenu.getTriggerProps(() => {
+          if (!selected.has(entry.rel)) { setSelected(new Set([entry.rel])); setSelAnchor(entry.rel) }
+          return hostMenuTarget(entry) ?? hostTarget
+        }, {
+          onContextMenu: () => { if (!selected.has(entry.rel)) { setSelected(new Set([entry.rel])); setSelAnchor(entry.rel) } },
           onKeyDown: (ev: React.KeyboardEvent) => {
             if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (isDir) toggle(entry.rel); else openPreview(entry) }
             else if (ev.key === '@' || ev.key === 'i') { ev.preventDefault(); insertMarker(entry) }
           },
         })
       : {
-          onContextMenu: (ev: React.MouseEvent) => openMenuAt(ev, entry),
-          onKeyDown: (ev: React.KeyboardEvent) => {
-            if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (isDir) toggle(entry.rel); else openPreview(entry) }
-            else if (ev.key === '@' || ev.key === 'i') { ev.preventDefault(); insertMarker(entry) }
-            else if (ev.key === 'ContextMenu' || (ev.key === 'F10' && ev.shiftKey)) {
-              ev.preventDefault(); ev.stopPropagation()
-              const r = (ev.currentTarget as HTMLElement).getBoundingClientRect()
-              if (!openHostMenu(entry, r.left + 12, r.bottom)) openMenu(entry, r.left + 12, r.bottom)
-            }
-          },
-        }
+        onContextMenu: (ev: React.MouseEvent) => openMenuAt(ev, entry),
+        onKeyDown: (ev: React.KeyboardEvent) => {
+          if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (isDir) toggle(entry.rel); else openPreview(entry) }
+          else if (ev.key === '@' || ev.key === 'i') { ev.preventDefault(); insertMarker(entry) }
+          else if (ev.key === 'ContextMenu' || (ev.key === 'F10' && ev.shiftKey)) {
+            ev.preventDefault(); ev.stopPropagation()
+            const r = (ev.currentTarget as HTMLElement).getBoundingClientRect()
+            if (!openHostMenu(entry, r.left + 12, r.bottom)) openMenu(entry, r.left + 12, r.bottom)
+          }
+        },
+      }
     const moreButton = useHostMenu && typeof props.renderFactorySlot === 'function'
       ? props.renderFactorySlot('contextMenu.button', { target: hostTarget, label: tr('ops.more'), size: 'row' })
       : (
