@@ -393,7 +393,7 @@ describe('Panel file tree interactions', () => {
     expect(arg).toContain('foo.txt')
   })
 
-  it('ctrl-click selects and batch insert joins references', async () => {
+  it('ctrl-click no longer shows selection bar (selection UI removed)', async () => {
     setSession('A', '/ws')
     const insert = vi.fn()
     store.setBridge({ insert })
@@ -401,17 +401,9 @@ describe('Panel file tree interactions', () => {
     renderPanel()
     await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
     fireEvent.click(screen.getByText('foo.txt'), { ctrlKey: true })
-    fireEvent.click(screen.getByText('bar.txt'), { ctrlKey: true })
-    await waitFor(() => expect(screen.getByText(/已选|selected|2/)).toBeInTheDocument())
-    // click the batch-insert button inside the selbar
-    const buttons = screen.getAllByRole('button')
-    const insertBtn = buttons.find((b) => /插入|Insert/.test(b.textContent || ''))
-    expect(insertBtn).toBeTruthy()
-    fireEvent.click(insertBtn as HTMLElement)
-    expect(insert).toHaveBeenCalled()
-    const arg = String(insert.mock.calls[0][0])
-    expect(arg).toContain('foo.txt')
-    expect(arg).toContain('bar.txt')
+    expect(screen.queryByText(/已选|selected/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/插入所选|Insert selected/)).not.toBeInTheDocument()
+    expect(insert).not.toHaveBeenCalled()
   })
 
   it('keyboard Enter on a file row opens preview', async () => {
@@ -627,7 +619,7 @@ describe('Panel file operations (host context menu only)', () => {
     expect(items().some((t) => /改名|Rename/.test(t))).toBe(true)
     expect(items().some((t) => /删除|Delete/.test(t))).toBe(true)
     expect(items().some((t) => /粘贴|Paste/.test(t))).toBe(false)
-    expect(screen.getByText(/已选 1 项|1 selected/)).toBeInTheDocument()
+    expect(screen.queryByText(/已选 1 项|1 selected/)).not.toBeInTheDocument()
   })
 
   it('right-clicking a folder opens host menu with paste', async () => {
@@ -808,13 +800,11 @@ describe('Panel file operations (host context menu only)', () => {
     try {
       const row = screen.getByText('foo.txt').closest('[role="button"]') as HTMLElement
       fireEvent.touchStart(row, { touches: [{ clientX: 30, clientY: 40 }] })
-      fireEvent.contextMenu(row)
-      expect(hostMenuOpen).toBeNull()
       act(() => { vi.advanceTimersByTime(500) })
+      fireEvent.touchEnd(row)
       expect(hostMenuOpen?.value?.entry?.rel).toBe('foo.txt')
       await renderHostMenu(hostMenuOpen)
       expect(items().some((t) => /粘贴|Paste/.test(t))).toBe(false)
-      fireEvent.touchEnd(row, { touches: [] })
       fireEvent.click(screen.getByText('foo.txt'))
       expect(callBody('peek')).toBeUndefined()
     } finally {

@@ -133,6 +133,7 @@ export function Panel(props: {
   const gestureMenuRelRef = useRef<string | null>(null)
   const suppressClickRef = useRef(false)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
+  const longPressPendingRef = useRef<{ entry: WsEntry; x: number; y: number } | null>(null)
   const clipboard = store.useClipboard()
   const dirsRef = useRef(dirs)
   dirsRef.current = dirs
@@ -466,7 +467,10 @@ export function Panel(props: {
     const x = ev.touches[0].clientX
     const y = ev.touches[0].clientY
     const timer = setTimeout(() => {
+      if (gestureRef.current === null) return
       gestureRef.current = null
+      const hostMenus = getHostContextMenus()
+      if (!hostMenus) { gestureMenuRelRef.current = null; return }
       suppressClickRef.current = true
       gestureMenuRelRef.current = entry.rel
       vibrateArm()
@@ -494,8 +498,7 @@ export function Panel(props: {
     if (pending !== null) clearTimeout(pending.timer)
     gestureRef.current = null
     if (gestureMenuRelRef.current !== null) {
-      suppressClickRef.current = true
-      setTimeout(() => { suppressClickRef.current = false }, 400)
+      setTimeout(() => { suppressClickRef.current = false; gestureMenuRelRef.current = null }, 400)
     } else {
       suppressClickRef.current = false
       gestureMenuRelRef.current = null
@@ -887,49 +890,15 @@ export function Panel(props: {
     walk('')
     return out
   }
-  // 行点击:Shift 扩展选择区间,⌘/Ctrl 切换选择;普通点击:目录展开 / 文件打开预览(分享走左侧 @ 按钮)
+  // 行点击:目录展开 / 文件打开预览(分享走左侧 @ 按钮)。
   const onRowClick = (ev: React.MouseEvent, entry: WsEntry): void => {
     if (suppressClickRef.current) { suppressClickRef.current = false; ev.preventDefault(); ev.stopPropagation(); return }
     const isDir = entry.type === 'directory'
-    if (ev.shiftKey || ev.metaKey || ev.ctrlKey) {
-      ev.preventDefault()
-      if (ev.shiftKey && selAnchor !== null) {
-        const list = flatVisible()
-        const a = list.findIndex((e) => e.rel === selAnchor)
-        const b = list.findIndex((e) => e.rel === entry.rel)
-        if (a >= 0 && b >= 0) {
-          const [lo, hi] = a < b ? [a, b] : [b, a]
-          const range = list.slice(lo, hi + 1).map((e) => e.rel)
-          setSelected((prev) => new Set([...prev, ...range]))
-        }
-      } else {
-        setSelected((prev) => {
-          const n = new Set(prev)
-          if (n.has(entry.rel)) n.delete(entry.rel); else n.add(entry.rel)
-          return n
-        })
-      }
-      setSelAnchor(entry.rel)
-    } else if (isDir) {
+    if (isDir) {
       toggle(entry.rel)
     } else {
       openPreview(entry)
     }
-  }
-  // 批量插入所选:文件 → 引用;目录 → 目录树文本
-  const insertSelected = async (): Promise<void> => {
-    const b = getBridge()
-    if (!b) return
-    const rels = new Set(selected)
-    const list = flatVisible().filter((e) => rels.has(e.rel))
-    // 统一:文件和目录都插入 @引用(与面板点击、@菜单一致)
-    const parts: string[] = []
-    for (const e of list) {
-      parts.push(refAt(e))
-    }
-    if (parts.length > 0) b.insert(parts.join('\n'))
-    setSelected(new Set())
-    setSelAnchor(null)
   }
 
   const rowFor = (entry: WsEntry, depth: number, isExp: boolean): React.ReactNode => {
@@ -1001,7 +970,6 @@ export function Panel(props: {
               <path d="M17 17H7V7" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
-        {moreButton}
         {iconFor(entry, isExp)}
         {renaming?.rel === entry.rel ? (
           <input className={C('dshwe-rename-input')} value={renaming.value} autoFocus
@@ -1210,13 +1178,6 @@ export function Panel(props: {
       <div ref={treeRef} data-testid="file-tree" className={C('dshwe-tree')} data-text-interaction-exclude=""
         onContextMenu={(ev) => openMenuAt(ev, null)}
         onScroll={(e) => { treeScrollRef.current = e.currentTarget.scrollTop }}>{body}</div>
-      {selected.size > 0 ? (
-        <div className={C('dshwe-selbar')}>
-          <span className={C('dshwe-selbar-count')}>{tr('sel.count', { n: selected.size })}</span>
-          <button type="button" className={C('dshwe-prevbtn')} onClick={() => void insertSelected()}>{tr('sel.insert')}</button>
-          <button type="button" className={C('dshwe-prevbtn')} onClick={() => { setSelected(new Set()); setSelAnchor(null) }}>{tr('sel.clear')}</button>
-        </div>
-      ) : null}
     </>
   )
 
