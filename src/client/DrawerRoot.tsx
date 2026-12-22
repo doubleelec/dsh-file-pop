@@ -64,7 +64,7 @@ export function DrawerRoot() {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [])
-  // 点击外部自动关闭:点中面板自身 / 输入框(composer) / 头部胶囊按钮 / portal 菜单都不关,
+  // 点击外部自动关闭:点中面板自身 / 输入框(composer) / 头部胶囊按钮 / portal 菜单/宿主上下文菜单都不关,
   // 点聊天区等其它位置才关(避免打字定位光标、拖拽插入时误关);全屏时不自动关。
   // 胶囊按钮用 data-dshwe-toggle 定位(CSS Module 类名经哈希,document 级 closest 认不出);
   // 关后 300ms 内忽略该按钮的 pointerdown —— 否则"点按钮关闭"这一下:
@@ -76,7 +76,7 @@ export function DrawerRoot() {
     const onDown = (e: PointerEvent): void => {
       const t = e.target instanceof HTMLElement ? e.target : null
       if (!t) return
-      if (t.closest('[data-dshwe-popup], [data-dshwe-menu], [data-composer-card], [data-dshwe-toggle]')) return
+      if (t.closest('[data-dshwe-popup], [data-dshwe-menu], [data-composer-card], [data-dshwe-toggle], [data-context-menu-trigger], [data-context-menu], [role="menu"], [role="menuitem"]')) return
       closeDrawer()
     }
     const onDownGuarded = (e: PointerEvent): void => {
