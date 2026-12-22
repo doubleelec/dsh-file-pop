@@ -50,3 +50,38 @@ export declare function fetchAllFiles(root: string): Promise<FlatFile[]>;
 /** 订阅每会话 cwd 表变化(正文重算目标根目录用)。 */
 export declare const useCwdVersion: typeof store.useCwdVersion;
 export declare const useTakeoverCfg: typeof store.useTakeoverCfg;
+export type WsMenuAction = 'copy' | 'cut' | 'paste' | 'rename' | 'delete';
+export interface WsMenuTarget {
+    root: string;
+    entry: {
+        name: string;
+        type: 'directory' | 'file';
+        path: string;
+        rel: string;
+        size: number | null;
+    };
+    selected: boolean;
+}
+export interface WsMenuHandlers {
+    canPaste(root: string): boolean;
+    run(action: WsMenuAction, target: WsMenuTarget): void | Promise<void>;
+}
+export declare function setMenuHandlers(v: WsMenuHandlers | null): void;
+export declare function getMenuHandlers(): WsMenuHandlers | null;
+export interface HostContextMenusLike {
+    register(contribution: {
+        id: string;
+        target: string;
+        order: number;
+        resolve: (target: any) => any[] | Promise<any[]>;
+    }): () => void;
+    open(target: {
+        kind: string;
+        value: any;
+    }, point: {
+        x: number;
+        y: number;
+    }): void;
+}
+export declare function setHostContextMenus(v: HostContextMenusLike | null): void;
+export declare function getHostContextMenus(): HostContextMenusLike | null;

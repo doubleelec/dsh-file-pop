@@ -119,3 +119,27 @@ export async function fetchAllFiles(root: string): Promise<FlatFile[]> {
 /** 订阅每会话 cwd 表变化(正文重算目标根目录用)。 */
 export const useCwdVersion = store.useCwdVersion
 export const useTakeoverCfg = store.useTakeoverCfg
+
+// ---------- 文件行右键菜单动作桥(由 Panel 注册,contextMenus 贡献项调用) ----------
+export type WsMenuAction = 'copy' | 'cut' | 'paste' | 'rename' | 'delete'
+export interface WsMenuTarget {
+  root: string
+  entry: { name: string; type: 'directory' | 'file'; path: string; rel: string; size: number | null }
+  selected: boolean
+}
+export interface WsMenuHandlers {
+  canPaste(root: string): boolean
+  run(action: WsMenuAction, target: WsMenuTarget): void | Promise<void>
+}
+let menuHandlers: WsMenuHandlers | null = null
+export function setMenuHandlers(v: WsMenuHandlers | null): void { menuHandlers = v }
+export function getMenuHandlers(): WsMenuHandlers | null { return menuHandlers }
+
+// ---------- 宿主 contextMenus 服务桥(可选;存在时走宿主菜单,否则回退自绘菜单) ----------
+export interface HostContextMenusLike {
+  register(contribution: { id: string; target: string; order: number; resolve: (target: any) => any[] | Promise<any[]> }): () => void
+  open(target: { kind: string; value: any }, point: { x: number; y: number }): void
+}
+let hostContextMenus: HostContextMenusLike | null = null
+export function setHostContextMenus(v: HostContextMenusLike | null): void { hostContextMenus = v }
+export function getHostContextMenus(): HostContextMenusLike | null { return hostContextMenus }

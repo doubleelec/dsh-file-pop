@@ -33,16 +33,19 @@ import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigge
    fetchAllFiles,
    getCfg,
    getEffectiveRoot,
+   getMenuHandlers,
    notifySessionCwds,
    resetCfg,
    setActiveCwd,
    setActiveSessionId,
    setBridge,
    setCfg,
+   setHostContextMenus,
    setSessionCwd,
    setWorkspacesSvc,
    subscribeCfg,
    syncHostCfg,
+   type HostContextMenusLike,
    type WorkspacesSvcLike,
  } from './workspace'
  
@@ -79,6 +82,28 @@ export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sidebarRight']
 export function apply(ctx: CtxLike): void {
   store.resetExplorerStore()
   syncHostCfg()
+  const contextMenus = (ctx.get('contextMenus') as HostContextMenusLike | undefined) ?? null
+  setHostContextMenus(contextMenus)
+  if (contextMenus) {
+    ctx.effect(() => contextMenus.register({
+      id: 'dsh-file-pop.file-row',
+      target: 'dshwe-file-row',
+      order: 10,
+      resolve: (target: any) => {
+        const handlers = getMenuHandlers()
+        const value = target?.value ?? target
+        if (!handlers || !value?.root || !value?.entry) return []
+        const t = { root: value.root, entry: value.entry, selected: !!value.selected }
+        return [
+          { id: 'copy', label: tr('ops.copy'), run: () => handlers.run('copy', t) },
+          { id: 'cut', label: tr('ops.cut'), run: () => handlers.run('cut', t) },
+          { id: 'paste', label: tr('ops.paste'), disabled: !handlers.canPaste(t.root), run: () => handlers.run('paste', t) },
+          { id: 'rename', label: tr('ops.rename'), separatorBefore: true, run: () => handlers.run('rename', t) },
+          { id: 'delete', label: tr('ops.delete'), danger: true, run: () => handlers.run('delete', t) },
+        ]
+      },
+    }))
+  }
   setSidebarRightSvc((ctx.get('sidebarRight') as SidebarRightLike | undefined) ?? null)
   const slots = ctx.get('slots') as SlotsLike | undefined
   if (slots === undefined) return

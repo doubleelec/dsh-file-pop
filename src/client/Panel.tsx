@@ -47,15 +47,19 @@ import {
    getActiveSessionId,
    getBridge,
    getEffectiveRoot,
+   getHostContextMenus,
    getWorkspacesSvc,
    invalidateFileCache,
    setActiveRoot,
    setCfg,
    resetCfg,
+   setMenuHandlers,
    useActiveCwd,
    useActiveSessionId,
    useEffectiveRoot,
    type FlatFile,
+   type WsMenuAction,
+   type WsMenuTarget,
  } from './workspace'
 // Delegates to store (single source of truth)
 // ---------- 右侧面板(顶部 Tab:文件 / 设置) ----------
@@ -433,6 +437,12 @@ export function Panel(props: {
     // 手机浏览器会在长按时自己合成 contextmenu(约 400~600ms),与 500ms 长按菜单撞车。
     // 触摸按压进行中(或紧随其后)吞掉合成事件:菜单只由长按计时统一弹出。
     if (gestureRef.current !== null || suppressClickRef.current) return
+    const hostMenus = getHostContextMenus()
+    if (hostMenus && target !== null && root !== null) {
+      if (!selected.has(target.rel)) { setSelected(new Set([target.rel])); setSelAnchor(target.rel) }
+      hostMenus.open({ kind: 'dshwe-file-row', value: { root, entry: { ...target, size: target.size ?? null }, selected: true } }, { x: ev.clientX, y: ev.clientY })
+      return
+    }
     openMenu(target, ev.clientX, ev.clientY)
   }
   const openMenu = (target: WsEntry | null, clientX: number, clientY: number): void => {
@@ -545,6 +555,75 @@ export function Panel(props: {
     setRenaming({ rel: entry.rel, value: entry.name })
     setMenu(null)
   }
+
+  const menuTargetFor = (entry: WsEntry): WsMenuTarget | null => {
+    if (root === null) return null
+    return { root, entry: { ...entry, size: entry.size ?? null }, selected: selected.has(entry.rel) }
+  }
+
+  const runMenuAction = useCallback((action: WsMenuAction, target: WsMenuTarget): void | Promise<void> => {
+    if (action === 'copy' || action === 'cut') {
+      const rels = target.selected && selected.has(target.entry.rel) ? [...selected] : [target.entry.rel]
+      if (rels.length === 0) return
+      store.setClipboard({ root: target.root, rels, mode: action })
+      setMenu(null)
+      return
+    }
+    if (action === 'paste') {
+      const clip = store.getClipboard()
+      if (clip === null || !sameRootPath(clip.root, target.root)) { setOpError(tr('ops.err.root')); setMenu(null); return }
+      const destRel = target.entry.type === 'directory' ? target.entry.rel : parentFromRel(target.entry.rel)
+      const method = clip.mode === 'cut' ? 'move' : 'copy'
+      setMenu(null)
+      void (async () => {
+        try {
+          const res = await api<OpResult>(method, { root: target.root, sources: clip.rels, destRel })
+          if (!res.ok) { setOpError(opErrorText(res.error)); return }
+          if (clip.mode === 'cut') store.clearClipboard()
+          setSelected(new Set())
+          setSelAnchor(null)
+          refreshAfterOp(clip.mode === 'cut' ? (res.moved ?? []) : [])
+        } catch (err) {
+          setOpError(tr('ops.fail') + String((err as Error)?.message ?? err))
+        }
+      })()
+      return
+    }
+    if (action === 'rename') { startRename(target.entry); return }
+    // delete
+    const rels = target.selected && selected.has(target.entry.rel) ? [...selected] : [target.entry.rel]
+    if (rels.length === 0) return
+    if (!window.confirm(tr('ops.confirm.delete', { n: rels.length }))) { setMenu(null); return }
+    setMenu(null)
+    void (async () => {
+      try {
+        const res = await api<{ ok: boolean; error?: string; deleted?: string[] }>('delete', { root: target.root, sources: rels })
+        if (!res.ok) { setOpError(opErrorText(res.error)); return }
+        setSelected(new Set())
+        setSelAnchor(null)
+        const cur = previewRef.current
+        if (cur !== null && (res.deleted ?? []).includes(cur.entry.rel)) {
+          dispatchPanel({ type: 'PREVIEW_REF_SET', ref: null })
+          savePreviewRef(sessionId, target.root, '', '', 0)
+        }
+        invalidateFileCache()
+        for (const rel of Object.keys(dirsRef.current)) void loadDir(target.root, rel)
+      } catch (err) {
+        setOpError(tr('ops.fail') + String((err as Error)?.message ?? err))
+      }
+    })()
+  }, [selected, sessionId, loadDir, dispatchPanel])
+
+  useEffect(() => {
+    setMenuHandlers({
+      canPaste: (r) => {
+        const clip = store.getClipboard()
+        return clip !== null && r !== '' && sameRootPath(clip.root, r)
+      },
+      run: runMenuAction,
+    })
+    return () => setMenuHandlers(null)
+  }, [runMenuAction])
 
   const commitRename = async (): Promise<void> => {
     const current = renaming
