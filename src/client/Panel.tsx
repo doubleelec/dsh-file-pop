@@ -561,10 +561,6 @@ export function Panel(props: {
     setMenu(null)
   }
 
-  const menuTargetFor = (entry: WsEntry): WsMenuTarget | null => {
-    if (root === null) return null
-    return { root, entry: { ...entry, size: entry.size ?? null }, selected: selected.has(entry.rel) }
-  }
 
   const runMenuAction = useCallback((action: WsMenuAction, target: WsMenuTarget): void | Promise<void> => {
     if (action === 'copy' || action === 'cut') {
@@ -1021,7 +1017,7 @@ export function Panel(props: {
     const isPreviewActive = preview?.entry.rel === entry.rel
     return (
       <div key={entry.rel} role="button" tabIndex={0}
-        data-dshwe-row="" data-text-interaction-exclude="" data-dshwe-rel={entry.rel} data-dshwe-type={entry.type}
+        data-dshwe-row="" data-text-interaction-exclude="" data-context-menu-trigger="" data-dshwe-rel={entry.rel} data-dshwe-type={entry.type}
         className={C('dshwe-row') + (isDir ? ` ${C('dshwe-row-dir')}` : ` ${C('dshwe-row-file')}`) + (isSel ? ` ${C('dshwe-row-sel')}` : '') + (isPreviewActive ? ` ${C('dshwe-row-active')}` : '') + (dropTarget === entry.rel ? ` ${C('dshwe-row-drop-target')}` : '')}
         style={{ paddingLeft: 10 + depth * 16 }}
         title={isDir ? undefined : tr('row.tip')}
@@ -1039,6 +1035,11 @@ export function Panel(props: {
         onKeyDown={(ev) => {
           if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (isDir) toggle(entry.rel); else openPreview(entry) }
           else if (ev.key === '@' || ev.key === 'i') { ev.preventDefault(); insertMarker(entry) }
+          else if (ev.key === 'ContextMenu' || (ev.key === 'F10' && ev.shiftKey)) {
+            ev.preventDefault(); ev.stopPropagation()
+            const r = (ev.currentTarget as HTMLElement).getBoundingClientRect()
+            if (!openHostMenu(entry, r.left + 12, r.bottom)) openMenu(entry, r.left + 12, r.bottom)
+          }
         }}>
         <span className={C('dshwe-chev-slot')}>{isDir ? <ChevronSvg open={isExp} /> : null}</span>
         <button type="button" className={C('dshwe-share-btn') + (isPreviewActive ? ` ${C('dshwe-share-btn-on')}` : '')}
