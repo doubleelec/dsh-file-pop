@@ -303,8 +303,7 @@ export function apply(ctx: CtxLike): void {
   )))
   ctx.effect(() => slots.inject('shell.overlay', () => slots.register(
     { name: 'shell.overlay', id: 'workspace-explorer-panel' },
-    // DSH 0.2 起 slot 传空 props;root 改经 cordis sessions 服务订阅,不再经 props 注入
-    () => <DrawerRoot />,
+    (props: any) => <DrawerRoot useContextMenu={props?.useContextMenu} renderFactorySlot={props?.renderFactorySlot} />,
   )))
   ctx.effect(() => slots.inject('conversation.input.dock', () => slots.register(
     { name: 'conversation.input.dock', id: 'workspace-explorer-bridge' },

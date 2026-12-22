@@ -1,1 +1,4 @@
-export declare function DrawerRoot(): import("react").JSX.Element;
+export declare function DrawerRoot(props?: {
+    useContextMenu?: any;
+    renderFactorySlot?: any;
+}): import("react").JSX.Element;

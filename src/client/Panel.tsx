@@ -69,7 +69,10 @@ export function Panel(props: {
   onDraggingChange: (v: 'file' | 'dir' | null) => void
   fullscreen: boolean
   onToggleFullscreen: () => void
+  useContextMenu?: () => { getTriggerProps: (target: any, handlers?: any, opener?: string) => any }
+  renderFactorySlot?: (name: string, props: any, options?: any) => React.ReactNode
 }) {
+  const ctxMenu = typeof props.useContextMenu === 'function' ? props.useContextMenu() : null
   const cwd = useActiveCwd() ?? undefined
   // 当前会话 id(预览记忆分桶 key;未知时 previewState 退根目录桶)
   const sessionId = useActiveSessionId()
@@ -431,13 +434,17 @@ export function Panel(props: {
     void loadPreviewPageRef.current(entry, 0)
   }, [root, loadDir, sessionId, dispatchPanel])
 
+  const hostMenuTarget = (entry: WsEntry): { kind: 'dshwe-file-row'; value: WsMenuTarget } | null => {
+    if (root === null) return null
+    return { kind: 'dshwe-file-row', value: { root, entry: { ...entry, size: entry.size ?? null }, selected: selected.has(entry.rel) } }
+  }
+
   const openHostMenu = (target: WsEntry, clientX: number, clientY: number): boolean => {
     const hostMenus = getHostContextMenus()
-    if (!hostMenus || root === null) return false
-    const selectedNow = selected.has(target.rel)
-    const nextSelected = selectedNow ? selected : new Set([target.rel])
-    if (!selectedNow) { setSelected(nextSelected); setSelAnchor(target.rel) }
-    hostMenus.open({ kind: 'dshwe-file-row', value: { root, entry: { ...target, size: target.size ?? null }, selected: true } }, { x: clientX, y: clientY })
+    const value = hostMenuTarget(target)
+    if (!hostMenus || !value) return false
+    if (!selected.has(target.rel)) { setSelected(new Set([target.rel])); setSelAnchor(target.rel) }
+    hostMenus.open(value, { x: clientX, y: clientY })
     return true
   }
 
@@ -1015,6 +1022,38 @@ export function Panel(props: {
     const isDir = entry.type === 'directory'
     const isSel = selected.has(entry.rel)
     const isPreviewActive = preview?.entry.rel === entry.rel
+    const hostTarget = hostMenuTarget(entry)
+    const useHostMenu = !!ctxMenu && !!getHostContextMenus() && !!hostTarget
+    const menuTriggerProps = useHostMenu && ctxMenu
+      ? ctxMenu.getTriggerProps(() => hostTarget, {
+          onKeyDown: (ev: React.KeyboardEvent) => {
+            if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (isDir) toggle(entry.rel); else openPreview(entry) }
+            else if (ev.key === '@' || ev.key === 'i') { ev.preventDefault(); insertMarker(entry) }
+          },
+        })
+      : {
+          onContextMenu: (ev: React.MouseEvent) => openMenuAt(ev, entry),
+          onKeyDown: (ev: React.KeyboardEvent) => {
+            if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (isDir) toggle(entry.rel); else openPreview(entry) }
+            else if (ev.key === '@' || ev.key === 'i') { ev.preventDefault(); insertMarker(entry) }
+            else if (ev.key === 'ContextMenu' || (ev.key === 'F10' && ev.shiftKey)) {
+              ev.preventDefault(); ev.stopPropagation()
+              const r = (ev.currentTarget as HTMLElement).getBoundingClientRect()
+              if (!openHostMenu(entry, r.left + 12, r.bottom)) openMenu(entry, r.left + 12, r.bottom)
+            }
+          },
+        }
+    const moreButton = useHostMenu && typeof props.renderFactorySlot === 'function'
+      ? props.renderFactorySlot('contextMenu.button', { target: hostTarget, label: tr('ops.more'), size: 'row' })
+      : (
+        <button type="button" className={C('dshwe-share-btn')}
+            title={tr('ops.more')} aria-label={tr('ops.more')}
+            data-context-menu-trigger=""
+            onMouseDown={(e) => { e.preventDefault(); e.stopPropagation() }}
+            onClick={(e) => { e.stopPropagation(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); if (!openHostMenu(entry, r.left, r.bottom)) openMenu(entry, r.left, r.bottom) }}>
+            <svg viewBox="0 0 16 16" width={14} height={14} aria-hidden="true"><circle cx="3" cy="8" r="1.2" fill="currentColor" /><circle cx="8" cy="8" r="1.2" fill="currentColor" /><circle cx="13" cy="8" r="1.2" fill="currentColor" /></svg>
+          </button>
+      )
     return (
       <div key={entry.rel} role="button" tabIndex={0}
         data-dshwe-row="" data-text-interaction-exclude="" data-context-menu-trigger="" data-dshwe-rel={entry.rel} data-dshwe-type={entry.type}
@@ -1027,20 +1066,11 @@ export function Panel(props: {
         onDragLeave={() => onRowDragLeave(entry)}
         onDrop={(ev) => { void onRowDrop(ev, entry) }}
         onClick={(ev) => onRowClick(ev, entry)}
-        onContextMenu={(ev) => openMenuAt(ev, entry)}
         onTouchStart={(ev) => onRowTouchStart(ev, entry)}
         onTouchMove={onRowTouchMove}
         onTouchEnd={() => onRowTouchEnd()}
         onTouchCancel={() => onRowTouchEnd()}
-        onKeyDown={(ev) => {
-          if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (isDir) toggle(entry.rel); else openPreview(entry) }
-          else if (ev.key === '@' || ev.key === 'i') { ev.preventDefault(); insertMarker(entry) }
-          else if (ev.key === 'ContextMenu' || (ev.key === 'F10' && ev.shiftKey)) {
-            ev.preventDefault(); ev.stopPropagation()
-            const r = (ev.currentTarget as HTMLElement).getBoundingClientRect()
-            if (!openHostMenu(entry, r.left + 12, r.bottom)) openMenu(entry, r.left + 12, r.bottom)
-          }
-        }}>
+        {...menuTriggerProps}>
         <span className={C('dshwe-chev-slot')}>{isDir ? <ChevronSvg open={isExp} /> : null}</span>
         <button type="button" className={C('dshwe-share-btn') + (isPreviewActive ? ` ${C('dshwe-share-btn-on')}` : '')}
             title={tr('share.tip')} aria-label={tr('share.tip')}
@@ -1051,13 +1081,7 @@ export function Panel(props: {
               <path d="M17 17H7V7" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
-        <button type="button" className={C('dshwe-share-btn')}
-            title={tr('ops.more')} aria-label={tr('ops.more')}
-            data-context-menu-trigger=""
-            onMouseDown={(e) => { e.preventDefault(); e.stopPropagation() }}
-            onClick={(e) => { e.stopPropagation(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); if (!openHostMenu(entry, r.left, r.bottom)) openMenu(entry, r.left, r.bottom) }}>
-            <svg viewBox="0 0 16 16" width={14} height={14} aria-hidden="true"><circle cx="3" cy="8" r="1.2" fill="currentColor" /><circle cx="8" cy="8" r="1.2" fill="currentColor" /><circle cx="13" cy="8" r="1.2" fill="currentColor" /></svg>
-          </button>
+        {moreButton}
         {iconFor(entry, isExp)}
         {renaming?.rel === entry.rel ? (
           <input className={C('dshwe-rename-input')} value={renaming.value} autoFocus
