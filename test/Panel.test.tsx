@@ -802,6 +802,7 @@ describe('Panel file operations (host context menu only)', () => {
       fireEvent.touchStart(row, { touches: [{ clientX: 30, clientY: 40 }] })
       act(() => { vi.advanceTimersByTime(500) })
       fireEvent.touchEnd(row)
+      act(() => { vi.advanceTimersByTime(60) })
       expect(hostMenuOpen?.value?.entry?.rel).toBe('foo.txt')
       await renderHostMenu(hostMenuOpen)
       expect(items().some((t) => /粘贴|Paste/.test(t))).toBe(false)

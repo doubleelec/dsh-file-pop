@@ -458,6 +458,7 @@ export function Panel(props: {
     const pending = gestureRef.current
     if (pending !== null) clearTimeout(pending.timer)
     gestureRef.current = null
+    longPressPendingRef.current = null
   }
   const onRowTouchStart = (ev: React.TouchEvent, entry: WsEntry): void => {
     if (ev.touches.length !== 1) return
@@ -468,18 +469,10 @@ export function Panel(props: {
     const y = ev.touches[0].clientY
     const timer = setTimeout(() => {
       if (gestureRef.current === null) return
-      gestureRef.current = null
-      const hostMenus = getHostContextMenus()
-      if (!hostMenus) { gestureMenuRelRef.current = null; return }
-      suppressClickRef.current = true
+      // 达到长按阈值：仅标记待弹出，菜单在 touchend 打开，避免松手后被宿主/浏览器事件关闭。
+      longPressPendingRef.current = { entry, x, y }
       gestureMenuRelRef.current = entry.rel
       vibrateArm()
-      if (!selected.has(entry.rel)) {
-        setSelected(new Set([entry.rel]))
-        setSelAnchor(entry.rel)
-      }
-      setOpError(null)
-      openHostMenu(entry, x, y)
     }, 500)
     gestureRef.current = { timer, x, y, entry }
   }
@@ -497,12 +490,23 @@ export function Panel(props: {
     const pending = gestureRef.current
     if (pending !== null) clearTimeout(pending.timer)
     gestureRef.current = null
-    if (gestureMenuRelRef.current !== null) {
-      setTimeout(() => { suppressClickRef.current = false; gestureMenuRelRef.current = null }, 400)
-    } else {
-      suppressClickRef.current = false
-      gestureMenuRelRef.current = null
+    const menu = longPressPendingRef.current
+    longPressPendingRef.current = null
+    if (menu !== null) {
+      suppressClickRef.current = true
+      if (!selected.has(menu.entry.rel)) {
+        setSelected(new Set([menu.entry.rel]))
+        setSelAnchor(menu.entry.rel)
+      }
+      setOpError(null)
+      setTimeout(() => {
+        openHostMenu(menu.entry, menu.x, menu.y)
+        setTimeout(() => { suppressClickRef.current = false; gestureMenuRelRef.current = null }, 350)
+      }, 30)
+      return
     }
+    suppressClickRef.current = false
+    gestureMenuRelRef.current = null
   }
 
   const startRename = (entry: WsEntry): void => {
