@@ -69,6 +69,9 @@ export interface WsMenuHandlers {
 export declare function setMenuHandlers(v: WsMenuHandlers | null): void;
 export declare function getMenuHandlers(): WsMenuHandlers | null;
 export interface HostContextMenusLike {
+    active?: {
+        getSnapshot(): unknown;
+    };
     register(contribution: {
         id: string;
         target: string;
@@ -81,7 +84,10 @@ export interface HostContextMenusLike {
     }, point: {
         x: number;
         y: number;
+    }, options?: {
+        opener?: string;
     }): void;
+    close?(): void;
 }
 export declare function setHostContextMenus(v: HostContextMenusLike | null): void;
 export declare function getHostContextMenus(): HostContextMenusLike | null;

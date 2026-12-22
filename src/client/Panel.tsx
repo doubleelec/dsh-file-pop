@@ -431,18 +431,23 @@ export function Panel(props: {
     void loadPreviewPageRef.current(entry, 0)
   }, [root, loadDir, sessionId, dispatchPanel])
 
+  const openHostMenu = (target: WsEntry, clientX: number, clientY: number): boolean => {
+    const hostMenus = getHostContextMenus()
+    if (!hostMenus || root === null) return false
+    const selectedNow = selected.has(target.rel)
+    const nextSelected = selectedNow ? selected : new Set([target.rel])
+    if (!selectedNow) { setSelected(nextSelected); setSelAnchor(target.rel) }
+    hostMenus.open({ kind: 'dshwe-file-row', value: { root, entry: { ...target, size: target.size ?? null }, selected: true } }, { x: clientX, y: clientY })
+    return true
+  }
+
   const openMenuAt = (ev: React.MouseEvent, target: WsEntry | null): void => {
     ev.preventDefault()
     ev.stopPropagation()
     // 手机浏览器会在长按时自己合成 contextmenu(约 400~600ms),与 500ms 长按菜单撞车。
     // 触摸按压进行中(或紧随其后)吞掉合成事件:菜单只由长按计时统一弹出。
     if (gestureRef.current !== null || suppressClickRef.current) return
-    const hostMenus = getHostContextMenus()
-    if (hostMenus && target !== null && root !== null) {
-      if (!selected.has(target.rel)) { setSelected(new Set([target.rel])); setSelAnchor(target.rel) }
-      hostMenus.open({ kind: 'dshwe-file-row', value: { root, entry: { ...target, size: target.size ?? null }, selected: true } }, { x: ev.clientX, y: ev.clientY })
-      return
-    }
+    if (target !== null && openHostMenu(target, ev.clientX, ev.clientY)) return
     openMenu(target, ev.clientX, ev.clientY)
   }
   const openMenu = (target: WsEntry | null, clientX: number, clientY: number): void => {
@@ -1044,6 +1049,13 @@ export function Panel(props: {
               <path d="M17 7 7 17" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
               <path d="M17 17H7V7" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
             </svg>
+          </button>
+        <button type="button" className={C('dshwe-share-btn')}
+            title={tr('ops.more')} aria-label={tr('ops.more')}
+            data-context-menu-trigger=""
+            onMouseDown={(e) => { e.preventDefault(); e.stopPropagation() }}
+            onClick={(e) => { e.stopPropagation(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); if (!openHostMenu(entry, r.left, r.bottom)) openMenu(entry, r.left, r.bottom) }}>
+            <svg viewBox="0 0 16 16" width={14} height={14} aria-hidden="true"><circle cx="3" cy="8" r="1.2" fill="currentColor" /><circle cx="8" cy="8" r="1.2" fill="currentColor" /><circle cx="13" cy="8" r="1.2" fill="currentColor" /></svg>
           </button>
         {iconFor(entry, isExp)}
         {renaming?.rel === entry.rel ? (

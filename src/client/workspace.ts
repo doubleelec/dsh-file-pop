@@ -137,8 +137,10 @@ export function getMenuHandlers(): WsMenuHandlers | null { return menuHandlers }
 
 // ---------- 宿主 contextMenus 服务桥(可选;存在时走宿主菜单,否则回退自绘菜单) ----------
 export interface HostContextMenusLike {
+  active?: { getSnapshot(): unknown }
   register(contribution: { id: string; target: string; order: number; resolve: (target: any) => any[] | Promise<any[]> }): () => void
-  open(target: { kind: string; value: any }, point: { x: number; y: number }): void
+  open(target: { kind: string; value: any }, point: { x: number; y: number }, options?: { opener?: string }): void
+  close?(): void
 }
 let hostContextMenus: HostContextMenusLike | null = null
 export function setHostContextMenus(v: HostContextMenusLike | null): void { hostContextMenus = v }
