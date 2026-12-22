@@ -59,7 +59,7 @@ export interface WsMenuTarget {
         path: string;
         rel: string;
         size: number | null;
-    };
+    } | null;
     selected: boolean;
 }
 export interface WsMenuHandlers {

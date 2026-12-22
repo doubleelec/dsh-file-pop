@@ -94,12 +94,29 @@ export function apply(ctx: CtxLike): void {
         const value = target?.value ?? target
         if (!handlers || !value?.root || !value?.entry) return []
         const t = { root: value.root, entry: value.entry, selected: !!value.selected }
-        return [
+        const items: any[] = [
           { id: 'copy', label: tr('ops.copy'), run: () => handlers.run('copy', t) },
           { id: 'cut', label: tr('ops.cut'), run: () => handlers.run('cut', t) },
+        ]
+        if (t.entry.type === 'directory') {
+          items.push({ id: 'paste', label: tr('ops.paste'), disabled: !handlers.canPaste(t.root), run: () => handlers.run('paste', t) })
+        }
+        items.push({ id: 'rename', label: tr('ops.rename'), separatorBefore: true, run: () => handlers.run('rename', t) })
+        items.push({ id: 'delete', label: tr('ops.delete'), danger: true, run: () => handlers.run('delete', t) })
+        return items
+      },
+    }))
+    ctx.effect(() => contextMenus.register({
+      id: 'dsh-file-pop.tree-bg',
+      target: 'dshwe-tree-bg',
+      order: 10,
+      resolve: (target: any) => {
+        const handlers = getMenuHandlers()
+        const value = target?.value ?? target
+        if (!handlers || !value?.root) return []
+        const t = { root: value.root, entry: null, selected: false }
+        return [
           { id: 'paste', label: tr('ops.paste'), disabled: !handlers.canPaste(t.root), run: () => handlers.run('paste', t) },
-          { id: 'rename', label: tr('ops.rename'), separatorBefore: true, run: () => handlers.run('rename', t) },
-          { id: 'delete', label: tr('ops.delete'), danger: true, run: () => handlers.run('delete', t) },
         ]
       },
     }))
@@ -432,7 +449,6 @@ export function apply(ctx: CtxLike): void {
     )))
   }
 }
-
 
 
 

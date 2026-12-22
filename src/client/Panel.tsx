@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
   import { displayPath, fmtSize, mediaTypeOf, rootFromEntryPath, sameRootPath, visibleEntries } from './format'
 import { decideDrop } from './gesture'
 import { MARKER } from './workspace'
@@ -120,11 +119,9 @@ export function Panel(props: {
   const [preview, setPreview] = useState<{ entry: WsEntry; loading: boolean; data: PeekResult | null; error: string | null; page: number; mode: 'preview' | 'edit'; editContent: string; dirty: boolean; saving: boolean; saveError: string | null } | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [selAnchor, setSelAnchor] = useState<string | null>(null)
-  // 右键文件操作:菜单锚点(相对面板)、行内改名状态与上一次失败原因。
-  const [menu, setMenu] = useState<{ x: number; y: number; target: WsEntry | null } | null>(null)
+  // 右键文件操作:行内改名状态与上一次失败原因（菜单由宿主 contextMenus 提供）。
   const [renaming, setRenaming] = useState<{ rel: string; value: string } | null>(null)
   const [opError, setOpError] = useState<string | null>(null)
-  const menuRef = useRef<HTMLDivElement | null>(null)
   const panelRootRef = useRef<HTMLDivElement | null>(null)
   const renameCommitGuardRef = useRef(false)
   const gestureRef = useRef<{
@@ -154,20 +151,7 @@ export function Panel(props: {
   const fontInc = (): void => setFontStep((s) => Math.min(3, s + 1))
   const c = store.useCfg()
 
-  useEffect(() => {
-    if (menu === null) return
-    const onDown = (ev: PointerEvent): void => {
-      if (menuRef.current !== null && !menuRef.current.contains(ev.target as Node)) setMenu(null)
-    }
-    const onKey = (ev: KeyboardEvent): void => { if (ev.key === 'Escape') setMenu(null) }
-    document.addEventListener('pointerdown', onDown)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('pointerdown', onDown)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [menu])
-  useEffect(() => { setMenu(null); setRenaming(null) }, [root, tab])
+  useEffect(() => { setRenaming(null); setOpError(null) }, [root, tab])
   useEffect(() => () => {
     const pending = gestureRef.current
     if (pending !== null) clearTimeout(pending.timer)
@@ -444,7 +428,7 @@ export function Panel(props: {
     const value = hostMenuTarget(target)
     if (!hostMenus || !value) return false
     if (!selected.has(target.rel)) { setSelected(new Set([target.rel])); setSelAnchor(target.rel) }
-    hostMenus.open(value, { x: clientX, y: clientY })
+    hostMenus.open({ kind: value.kind, value: { ...value.value, selected: true } }, { x: clientX, y: clientY })
     return true
   }
 
@@ -454,24 +438,13 @@ export function Panel(props: {
     // 手机浏览器会在长按时自己合成 contextmenu(约 400~600ms),与 500ms 长按菜单撞车。
     // 触摸按压进行中(或紧随其后)吞掉合成事件:菜单只由长按计时统一弹出。
     if (gestureRef.current !== null || suppressClickRef.current) return
-    if (target !== null && openHostMenu(target, ev.clientX, ev.clientY)) return
-    openMenu(target, ev.clientX, ev.clientY)
-  }
-  const openMenu = (target: WsEntry | null, clientX: number, clientY: number): void => {
-    if (target !== null && !selected.has(target.rel)) {
-      setSelected(new Set([target.rel]))
-      setSelAnchor(target.rel)
+    const hostMenus = getHostContextMenus()
+    if (!hostMenus) return
+    if (target !== null) {
+      openHostMenu(target, ev.clientX, ev.clientY)
+      return
     }
-    const viewportW = typeof window !== 'undefined' ? window.innerWidth : clientX
-    const viewportH = typeof window !== 'undefined' ? window.innerHeight : clientY
-    const menuW = 156
-    const menuH = 210
-    setOpError(null)
-    setMenu({
-      x: Math.max(8, Math.min(clientX, Math.max(8, viewportW - menuW))),
-      y: Math.max(8, Math.min(clientY, Math.max(8, viewportH - menuH))),
-      target,
-    })
+    if (root !== null) hostMenus.open({ kind: 'dshwe-tree-bg', value: { root } }, { x: ev.clientX, y: ev.clientY })
   }
   const vibrateArm = (): void => {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(15)
@@ -502,7 +475,7 @@ export function Panel(props: {
         setSelAnchor(entry.rel)
       }
       setOpError(null)
-      openMenu(entry, x, y)
+      openHostMenu(entry, x, y)
     }, 500)
     gestureRef.current = { timer, x, y, entry }
   }
@@ -529,60 +502,25 @@ export function Panel(props: {
     }
   }
 
-  const copySelection = (mode: 'copy' | 'cut'): void => {
-    if (root === null || menu === null) return
-    const rels = menu.target !== null && !selected.has(menu.target.rel) ? [menu.target.rel] : [...selected]
-    if (rels.length === 0) return
-    store.setClipboard({ root, rels, mode })
-    setMenu(null)
-  }
-
-  const pasteAt = async (): Promise<void> => {
-    if (menu === null || root === null) return
-    const clip = store.getClipboard()
-    if (clip === null || !sameRootPath(clip.root, root)) {
-      setOpError(tr('ops.err.root'))
-      setMenu(null)
-      return
-    }
-    const target = menu.target
-    const destRel = target === null ? '' : (target.type === 'directory' ? target.rel : parentFromRel(target.rel))
-    const method = clip.mode === 'cut' ? 'move' : 'copy'
-    setMenu(null)
-    try {
-      const res = await api<OpResult>(method, { root, sources: clip.rels, destRel })
-      if (!res.ok) { setOpError(opErrorText(res.error)); return }
-      if (clip.mode === 'cut') store.clearClipboard()
-      setSelected(new Set())
-      setSelAnchor(null)
-      // copy 保留原预览;cut 才把被移动的预览改到新路径。
-      refreshAfterOp(clip.mode === 'cut' ? (res.moved ?? []) : [])
-    } catch (err) {
-      setOpError(tr('ops.fail') + String((err as Error)?.message ?? err))
-    }
-  }
-
   const startRename = (entry: WsEntry): void => {
     renameCommitGuardRef.current = false
     setRenaming({ rel: entry.rel, value: entry.name })
-    setMenu(null)
   }
 
 
   const runMenuAction = useCallback((action: WsMenuAction, target: WsMenuTarget): void | Promise<void> => {
     if (action === 'copy' || action === 'cut') {
+      if (target.entry === null) return
       const rels = target.selected && selected.has(target.entry.rel) ? [...selected] : [target.entry.rel]
       if (rels.length === 0) return
       store.setClipboard({ root: target.root, rels, mode: action })
-      setMenu(null)
       return
     }
     if (action === 'paste') {
       const clip = store.getClipboard()
-      if (clip === null || !sameRootPath(clip.root, target.root)) { setOpError(tr('ops.err.root')); setMenu(null); return }
-      const destRel = target.entry.type === 'directory' ? target.entry.rel : parentFromRel(target.entry.rel)
+      if (clip === null || !sameRootPath(clip.root, target.root)) { setOpError(tr('ops.err.root')); return }
+      const destRel = target.entry === null ? '' : (target.entry.type === 'directory' ? target.entry.rel : parentFromRel(target.entry.rel))
       const method = clip.mode === 'cut' ? 'move' : 'copy'
-      setMenu(null)
       void (async () => {
         try {
           const res = await api<OpResult>(method, { root: target.root, sources: clip.rels, destRel })
@@ -597,12 +535,12 @@ export function Panel(props: {
       })()
       return
     }
-    if (action === 'rename') { startRename(target.entry); return }
+    if (action === 'rename') { if (target.entry !== null) startRename(target.entry); return }
     // delete
+    if (target.entry === null) return
     const rels = target.selected && selected.has(target.entry.rel) ? [...selected] : [target.entry.rel]
     if (rels.length === 0) return
-    if (!window.confirm(tr('ops.confirm.delete', { n: rels.length }))) { setMenu(null); return }
-    setMenu(null)
+    if (!window.confirm(tr('ops.confirm.delete', { n: rels.length }))) return
     void (async () => {
       try {
         const res = await api<{ ok: boolean; error?: string; deleted?: string[] }>('delete', { root: target.root, sources: rels })
@@ -646,30 +584,6 @@ export function Panel(props: {
       setSelected(new Set())
       setSelAnchor(null)
       refreshAfterOp([{ from: current.rel, to: res.rel }])
-    } catch (err) {
-      setOpError(tr('ops.fail') + String((err as Error)?.message ?? err))
-    }
-  }
-
-  const deleteSelection = async (): Promise<void> => {
-    if (root === null || menu === null) return
-    const rels = menu.target !== null && !selected.has(menu.target.rel) ? [menu.target.rel] : [...selected]
-    if (rels.length === 0) return
-    if (!window.confirm(tr('ops.confirm.delete', { n: rels.length }))) { setMenu(null); return }
-    setMenu(null)
-    try {
-      const res = await api<{ ok: boolean; error?: string; deleted?: string[] }>('delete', { root, sources: rels })
-      if (!res.ok) { setOpError(opErrorText(res.error)); return }
-      setSelected(new Set())
-      setSelAnchor(null)
-      // 预览文件被删除则清空预览,避免继续指向不存在的路径。
-      const cur = previewRef.current
-      if (cur !== null && (res.deleted ?? []).includes(cur.entry.rel)) {
-        dispatchPanel({ type: 'PREVIEW_REF_SET', ref: null })
-        savePreviewRef(sessionId, root, '', '', 0)
-      }
-      invalidateFileCache()
-      for (const rel of Object.keys(dirsRef.current)) void loadDir(root, rel)
     } catch (err) {
       setOpError(tr('ops.fail') + String((err as Error)?.message ?? err))
     }
@@ -1022,8 +936,9 @@ export function Panel(props: {
     const isDir = entry.type === 'directory'
     const isSel = selected.has(entry.rel)
     const isPreviewActive = preview?.entry.rel === entry.rel
+    const hostMenus = getHostContextMenus()
     const hostTarget = hostMenuTarget(entry)
-    const useHostMenu = !!ctxMenu && !!getHostContextMenus() && !!hostTarget
+    const useHostMenu = !!ctxMenu && !!hostMenus && !!hostTarget
     const menuTriggerProps = useHostMenu && ctxMenu
       ? ctxMenu.getTriggerProps(() => {
           if (!selected.has(entry.rel)) { setSelected(new Set([entry.rel])); setSelAnchor(entry.rel) }
@@ -1040,24 +955,25 @@ export function Panel(props: {
         onKeyDown: (ev: React.KeyboardEvent) => {
           if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (isDir) toggle(entry.rel); else openPreview(entry) }
           else if (ev.key === '@' || ev.key === 'i') { ev.preventDefault(); insertMarker(entry) }
-          else if (ev.key === 'ContextMenu' || (ev.key === 'F10' && ev.shiftKey)) {
+          else if ((ev.key === 'ContextMenu' || (ev.key === 'F10' && ev.shiftKey)) && hostMenus) {
             ev.preventDefault(); ev.stopPropagation()
             const r = (ev.currentTarget as HTMLElement).getBoundingClientRect()
-            if (!openHostMenu(entry, r.left + 12, r.bottom)) openMenu(entry, r.left + 12, r.bottom)
+            openHostMenu(entry, r.left + 12, r.bottom)
           }
         },
       }
-    const moreButton = useHostMenu && typeof props.renderFactorySlot === 'function'
-      ? props.renderFactorySlot('contextMenu.button', { target: hostTarget, label: tr('ops.more'), size: 'row' })
-      : (
-        <button type="button" className={C('dshwe-share-btn')}
-            title={tr('ops.more')} aria-label={tr('ops.more')}
-            data-context-menu-trigger=""
-            onMouseDown={(e) => { e.preventDefault(); e.stopPropagation() }}
-            onClick={(e) => { e.stopPropagation(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); if (!openHostMenu(entry, r.left, r.bottom)) openMenu(entry, r.left, r.bottom) }}>
-            <svg viewBox="0 0 16 16" width={14} height={14} aria-hidden="true"><circle cx="3" cy="8" r="1.2" fill="currentColor" /><circle cx="8" cy="8" r="1.2" fill="currentColor" /><circle cx="13" cy="8" r="1.2" fill="currentColor" /></svg>
-          </button>
-      )
+    const moreButton = !hostMenus ? null
+      : (useHostMenu && typeof props.renderFactorySlot === 'function'
+        ? props.renderFactorySlot('contextMenu.button', { target: hostTarget, label: tr('ops.more'), size: 'row' })
+        : (
+          <button type="button" className={C('dshwe-share-btn')}
+              title={tr('ops.more')} aria-label={tr('ops.more')}
+              data-context-menu-trigger=""
+              onMouseDown={(e) => { e.preventDefault(); e.stopPropagation() }}
+              onClick={(e) => { e.stopPropagation(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); openHostMenu(entry, r.left, r.bottom) }}>
+              <svg viewBox="0 0 16 16" width={14} height={14} aria-hidden="true"><circle cx="3" cy="8" r="1.2" fill="currentColor" /><circle cx="8" cy="8" r="1.2" fill="currentColor" /><circle cx="13" cy="8" r="1.2" fill="currentColor" /></svg>
+            </button>
+        ))
     return (
       <div key={entry.rel} role="button" tabIndex={0}
         data-dshwe-row="" data-text-interaction-exclude="" data-context-menu-trigger="" data-dshwe-rel={entry.rel} data-dshwe-type={entry.type}
@@ -1374,23 +1290,6 @@ export function Panel(props: {
       ) : tab === 'preview' ? (
         <div className={C('dshwe-tabbody')}>{pv ?? <div className={C('dshwe-empty')}><div className={C('dshwe-empty-ico')}><svg viewBox="0 0 16 16" width={17} height={17} aria-hidden="true"><path d="M1.5 8s2.6-4.5 6.5-4.5S14.5 8 14.5 8 11.9 12.5 8 12.5 1.5 8 1.5 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" fill="none" stroke="currentColor" strokeWidth={1.3} strokeLinejoin="round" /></svg></div><div>{tr('preview.empty')}</div></div>}</div>
       ) : <div className={C('dshwe-tabbody')}><SettingsView onChange={setCfg} onReset={resetCfg} /></div>}
-      {menu !== null && typeof document !== 'undefined' ? createPortal(
-        <div ref={menuRef} data-dshwe-menu="" data-text-interaction-exclude="" role="menu" className={C('dshwe-menu')} style={{ left: menu.x, top: menu.y }}>
-          <button type="button" role="menuitem" disabled={selected.size === 0 && menu.target === null} onClick={() => copySelection('copy')}>{tr('ops.copy')}</button>
-          <button type="button" role="menuitem" disabled={selected.size === 0 && menu.target === null} onClick={() => copySelection('cut')}>{tr('ops.cut')}</button>
-          {menu.target === null || menu.target.type === 'directory' ? (
-            <button type="button" role="menuitem"
-              disabled={clipboard === null || root === null || !sameRootPath(clipboard.root, root)}
-              onClick={() => void pasteAt()}>{tr('ops.paste')}</button>
-          ) : null}
-          <button type="button" role="menuitem" disabled={menu.target === null}
-            onClick={() => { if (menu.target !== null) startRename(menu.target) }}>{tr('ops.rename')}</button>
-          <button type="button" role="menuitem" className={C('dshwe-menu-danger')}
-            disabled={selected.size === 0 && menu.target === null}
-            onClick={() => void deleteSelection()}>{tr('ops.delete')}</button>
-        </div>,
-        document.body
-      ) : null}
     </div>
   )
 }

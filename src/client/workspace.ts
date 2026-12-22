@@ -124,7 +124,7 @@ export const useTakeoverCfg = store.useTakeoverCfg
 export type WsMenuAction = 'copy' | 'cut' | 'paste' | 'rename' | 'delete'
 export interface WsMenuTarget {
   root: string
-  entry: { name: string; type: 'directory' | 'file'; path: string; rel: string; size: number | null }
+  entry: { name: string; type: 'directory' | 'file'; path: string; rel: string; size: number | null } | null
   selected: boolean
 }
 export interface WsMenuHandlers {

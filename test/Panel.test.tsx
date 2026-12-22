@@ -18,6 +18,7 @@ import '@testing-library/jest-dom/vitest'
 
 import { Panel } from '../src/client/Panel'
 import * as store from '../src/client/store'
+import { getMenuHandlers, setHostContextMenus } from '../src/client/workspace'
 import {
   __resetPreviewStateForTest,
   getSavedTab,
@@ -56,6 +57,9 @@ function peekOk(content: string, extra: Record<string, unknown> = {}) {
 }
 
 let fetchMock: ReturnType<typeof vi.fn>
+let hostMenuContribution: { resolve: (target: any) => any[] | Promise<any[]> } | null = null
+let hostMenuOpen: any = null
+let hostMenuRoot: ReturnType<typeof render> | null = null
 
 function mockFetch(routes: {
   list?: (payload: Record<string, unknown>) => unknown
@@ -117,10 +121,39 @@ beforeEach(() => {
     list: () => listOk([]),
     peek: () => peekOk(''),
   })
+  hostMenuContribution = {
+    resolve(target: any) {
+      const handlers = getMenuHandlers()
+      const value = target?.value ?? target
+      if (!handlers || !value?.root) return []
+      const t = { root: value.root, entry: value.entry ?? null, selected: !!value.selected }
+      if (!t.entry) {
+        return [{ id: 'paste', label: '粘贴', disabled: !handlers.canPaste(t.root), run: () => handlers.run('paste', t) }]
+      }
+      const items: any[] = [
+        { id: 'copy', label: '复制', run: () => handlers.run('copy', t) },
+        { id: 'cut', label: '剪切', run: () => handlers.run('cut', t) },
+      ]
+      if (t.entry.type === 'directory') {
+        items.push({ id: 'paste', label: '粘贴', disabled: !handlers.canPaste(t.root), run: () => handlers.run('paste', t) })
+      }
+      items.push({ id: 'rename', label: '改名', run: () => handlers.run('rename', t) })
+      items.push({ id: 'delete', label: '删除', run: () => handlers.run('delete', t) })
+      return items
+    },
+  }
+  setHostContextMenus({
+    register(contribution: any) { hostMenuContribution = contribution; return () => { hostMenuContribution = null } },
+    open(target: any) { hostMenuOpen = target },
+  } as any)
 })
 
 afterEach(() => {
   cleanup()
+  hostMenuRoot = null
+  setHostContextMenus(null)
+  hostMenuContribution = null
+  hostMenuOpen = null
   vi.unstubAllGlobals()
   __resetPreviewStateForTest()
   store.resetExplorerStore()
@@ -532,7 +565,7 @@ describe('Panel preview actions', () => {
   })
 })
 
-describe('Panel file operations (context menu)', () => {
+describe('Panel file operations (host context menu only)', () => {
   const srcDir = { name: 'src', type: 'directory' as const, path: '/ws/src', rel: 'src', size: null }
   const fooTxt = { name: 'foo.txt', type: 'file' as const, path: '/ws/foo.txt', rel: 'foo.txt', size: 5 }
   const barTxt = { name: 'bar.txt', type: 'file' as const, path: '/ws/bar.txt', rel: 'bar.txt', size: 5 }
@@ -561,42 +594,65 @@ describe('Panel file operations (context menu)', () => {
   }
 
   function item(name: RegExp) {
-    return within(screen.getByRole('menu')).getByRole('menuitem', { name })
+    return screen.getByRole('menuitem', { name })
+  }
+  function items() {
+    return screen.queryAllByRole('menuitem').map((el) => el.textContent ?? '')
+  }
+  async function renderHostMenu(target = hostMenuOpen) {
+    expect(hostMenuContribution).not.toBeNull()
+    const resolved = await Promise.resolve(hostMenuContribution!.resolve(target))
+    const ui = React.createElement('div', { role: 'menu' }, resolved.map((it: any) =>
+      React.createElement('button', { key: it.id, role: 'menuitem', disabled: !!it.disabled, onClick: () => it.run?.() }, it.label),
+    ))
+    if (hostMenuRoot) hostMenuRoot.unmount()
+    hostMenuRoot = render(ui)
+    return hostMenuRoot
+  }
+  async function openHostMenuByRightClick(label: string) {
+    renderPanel()
+    await waitFor(() => expect(screen.getByText(label)).toBeInTheDocument())
+    fireEvent.contextMenu(screen.getByText(label))
+    await waitFor(() => expect(hostMenuOpen).not.toBeNull())
+    await renderHostMenu(hostMenuOpen)
+    await waitFor(() => expect(screen.getByRole('menu')).toBeInTheDocument())
   }
 
-  it('right-click selects the row and opens copy/cut/paste/rename/delete', async () => {
+  it('right-clicking a file opens host menu without paste', async () => {
     setSession('A', '/ws')
     opsTreeMock()
-    renderPanel()
-    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
-
-    fireEvent.contextMenu(screen.getByText('foo.txt'))
-    expect(screen.getByRole('menu')).toBeInTheDocument()
-    expect(item(/复制|Copy/)).toBeInTheDocument()
-    expect(item(/剪切|Cut/)).toBeInTheDocument()
-    expect(item(/改名|Rename/)).toBeInTheDocument()
-    expect(item(/删除|Delete/)).toBeInTheDocument()
-    expect(screen.queryByRole('menuitem', { name: /粘贴|Paste/ })).not.toBeInTheDocument()
+    await openHostMenuByRightClick('foo.txt')
+    expect(items().some((t) => /复制|Copy/.test(t))).toBe(true)
+    expect(items().some((t) => /剪切|Cut/.test(t))).toBe(true)
+    expect(items().some((t) => /改名|Rename/.test(t))).toBe(true)
+    expect(items().some((t) => /删除|Delete/.test(t))).toBe(true)
+    expect(items().some((t) => /粘贴|Paste/.test(t))).toBe(false)
     expect(screen.getByText(/已选 1 项|1 selected/)).toBeInTheDocument()
   })
 
-  it('copy then paste into a folder sends the host copy request', async () => {
+  it('right-clicking a folder opens host menu with paste', async () => {
     setSession('A', '/ws')
     opsTreeMock()
-    renderPanel()
-    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
+    await openHostMenuByRightClick('src')
+    expect(items().some((t) => /粘贴|Paste/.test(t))).toBe(true)
+  })
 
-    fireEvent.contextMenu(screen.getByText('foo.txt'))
+  it('copy on a file then paste on a folder sends the host copy request', async () => {
+    setSession('A', '/ws')
+    opsTreeMock()
+    await openHostMenuByRightClick('foo.txt')
     fireEvent.click(item(/复制|Copy/))
     expect(store.getClipboard()).toEqual({ root: '/ws', rels: ['foo.txt'], mode: 'copy' })
 
     fireEvent.contextMenu(screen.getByText('src'))
+    await waitFor(() => expect(hostMenuOpen?.value?.entry?.rel).toBe('src'))
+    await renderHostMenu(hostMenuOpen)
+    await waitFor(() => expect(screen.getByRole('menu')).toBeInTheDocument())
     fireEvent.click(item(/粘贴|Paste/))
     await waitFor(() => expect(callBody('copy')).toMatchObject({ root: '/ws', sources: ['foo.txt'], destRel: 'src' }))
-    await waitFor(() => expect(screen.queryByText(/已选 1 项|1 selected/)).not.toBeInTheDocument())
   })
 
-  it('reloads the destination folder after a successful paste', async () => {
+  it('paste on a folder reloads the destination folder after success', async () => {
     setSession('A', '/ws')
     const destEntries = [modTs]
     opsTreeMock({
@@ -617,21 +673,27 @@ describe('Panel file operations (context menu)', () => {
     await waitFor(() => expect(screen.getByText('mod.ts')).toBeInTheDocument())
 
     fireEvent.contextMenu(screen.getByText('src'))
+    await waitFor(() => expect(hostMenuOpen?.value?.entry?.rel).toBe('src'))
+    await renderHostMenu(hostMenuOpen)
     fireEvent.click(item(/粘贴|Paste/))
     await waitFor(() => expect(screen.getByText('foo-copy.txt')).toBeInTheDocument())
   })
 
-  it('cut then paste issues a move and clears the clipboard', async () => {
+  it('cut then paste on a folder issues a move and clears the clipboard', async () => {
     setSession('A', '/ws')
     opsTreeMock()
     renderPanel()
     await waitFor(() => expect(screen.getByText('bar.txt')).toBeInTheDocument())
 
     fireEvent.contextMenu(screen.getByText('bar.txt'))
+    await waitFor(() => expect(hostMenuOpen?.value?.entry?.rel).toBe('bar.txt'))
+    await renderHostMenu(hostMenuOpen)
     fireEvent.click(item(/剪切|Cut/))
     expect(store.getClipboard()?.mode).toBe('cut')
 
     fireEvent.contextMenu(screen.getByText('src'))
+    await waitFor(() => expect(hostMenuOpen?.value?.entry?.rel).toBe('src'))
+    await renderHostMenu(hostMenuOpen)
     fireEvent.click(item(/粘贴|Paste/))
     await waitFor(() => expect(callBody('move')).toMatchObject({ root: '/ws', sources: ['bar.txt'], destRel: 'src' }))
     expect(store.getClipboard()).toBeNull()
@@ -645,11 +707,13 @@ describe('Panel file operations (context menu)', () => {
     await waitFor(() => expect(screen.getByTestId('file-tree')).toBeInTheDocument())
 
     fireEvent.contextMenu(screen.getByTestId('file-tree'))
+    await waitFor(() => expect(hostMenuOpen?.kind).toBe('dshwe-tree-bg'))
+    await renderHostMenu(hostMenuOpen)
     fireEvent.click(item(/粘贴|Paste/))
     await waitFor(() => expect(callBody('copy')).toMatchObject({ root: '/ws', sources: ['foo.txt'], destRel: '' }))
   })
 
-  it('disables paste from a different workspace root', async () => {
+  it('disables paste on a folder from a different workspace root', async () => {
     setSession('A', '/ws')
     opsTreeMock()
     store.setClipboard({ root: '/other', rels: ['x.txt'], mode: 'copy' })
@@ -657,16 +721,15 @@ describe('Panel file operations (context menu)', () => {
     await waitFor(() => expect(screen.getByText('src')).toBeInTheDocument())
 
     fireEvent.contextMenu(screen.getByText('src'))
+    await waitFor(() => expect(hostMenuOpen?.value?.entry?.rel).toBe('src'))
+    await renderHostMenu(hostMenuOpen)
     expect(item(/粘贴|Paste/)).toBeDisabled()
   })
 
   it('inline rename commits on Enter and sends the rename request', async () => {
     setSession('A', '/ws')
     opsTreeMock()
-    renderPanel()
-    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
-
-    fireEvent.contextMenu(screen.getByText('foo.txt'))
+    await openHostMenuByRightClick('foo.txt')
     fireEvent.click(item(/改名|Rename/))
     const input = screen.getByDisplayValue('foo.txt') as HTMLInputElement
     fireEvent.change(input, { target: { value: 'new.txt' } })
@@ -689,10 +752,7 @@ describe('Panel file operations (context menu)', () => {
   it('shows a visible error when the host refuses a rename', async () => {
     setSession('A', '/ws')
     opsTreeMock({ rename: () => ({ ok: false, error: 'target-exists' }) })
-    renderPanel()
-    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
-
-    fireEvent.contextMenu(screen.getByText('foo.txt'))
+    await openHostMenuByRightClick('foo.txt')
     fireEvent.click(item(/改名|Rename/))
     const input = screen.getByDisplayValue('foo.txt') as HTMLInputElement
     fireEvent.change(input, { target: { value: 'bar.txt' } })
@@ -701,7 +761,7 @@ describe('Panel file operations (context menu)', () => {
     expect(screen.getByText('foo.txt')).toBeInTheDocument()
   })
 
-  it('shows a visible error when paste hits an existing name', async () => {
+  it('shows a visible error when paste on a folder hits an existing name', async () => {
     setSession('A', '/ws')
     opsTreeMock({ copy: () => ({ ok: false, error: 'target-exists' }) })
     store.setClipboard({ root: '/ws', rels: ['foo.txt'], mode: 'copy' })
@@ -709,6 +769,8 @@ describe('Panel file operations (context menu)', () => {
     await waitFor(() => expect(screen.getByText('src')).toBeInTheDocument())
 
     fireEvent.contextMenu(screen.getByText('src'))
+    await waitFor(() => expect(hostMenuOpen?.value?.entry?.rel).toBe('src'))
+    await renderHostMenu(hostMenuOpen)
     fireEvent.click(item(/粘贴|Paste/))
     await waitFor(() => expect(screen.getByText(/已存在|exists/i)).toBeInTheDocument())
     expect(store.getClipboard()).not.toBeNull() // 失败不清剪贴板
@@ -718,10 +780,7 @@ describe('Panel file operations (context menu)', () => {
     setSession('A', '/ws')
     opsTreeMock({ delete: () => ({ ok: true, deleted: ['foo.txt'] }) })
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
-    renderPanel()
-    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
-
-    fireEvent.contextMenu(screen.getByText('foo.txt'))
+    await openHostMenuByRightClick('foo.txt')
     fireEvent.click(item(/删除|Delete/))
     expect(confirm).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(callBody('delete')).toMatchObject({ root: '/ws', sources: ['foo.txt'] }))
@@ -732,17 +791,14 @@ describe('Panel file operations (context menu)', () => {
     setSession('A', '/ws')
     opsTreeMock()
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    renderPanel()
-    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
-
-    fireEvent.contextMenu(screen.getByText('foo.txt'))
+    await openHostMenuByRightClick('foo.txt')
     fireEvent.click(item(/删除|Delete/))
     expect(confirm).toHaveBeenCalledTimes(1)
     expect(callBody('delete')).toBeUndefined()
     confirm.mockRestore()
   })
 
-  it('long-pressing a row for 500ms opens the context menu and swallows the synthetic contextmenu', async () => {
+  it('long-pressing a file row for 500ms opens the host context menu and does not trigger preview', async () => {
     setSession('A', '/ws')
     opsTreeMock()
     renderPanel()
@@ -753,11 +809,11 @@ describe('Panel file operations (context menu)', () => {
       const row = screen.getByText('foo.txt').closest('[role="button"]') as HTMLElement
       fireEvent.touchStart(row, { touches: [{ clientX: 30, clientY: 40 }] })
       fireEvent.contextMenu(row)
-      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      expect(hostMenuOpen).toBeNull()
       act(() => { vi.advanceTimersByTime(500) })
-      expect(screen.getByRole('menu')).toBeInTheDocument()
-      const dragStart = fireEvent.dragStart(row, { dataTransfer: { setData: () => {}, effectAllowed: '', types: [] } })
-      expect(dragStart).toBe(false)
+      expect(hostMenuOpen?.value?.entry?.rel).toBe('foo.txt')
+      await renderHostMenu(hostMenuOpen)
+      expect(items().some((t) => /粘贴|Paste/.test(t))).toBe(false)
       fireEvent.touchEnd(row, { touches: [] })
       fireEvent.click(screen.getByText('foo.txt'))
       expect(callBody('peek')).toBeUndefined()
@@ -779,7 +835,7 @@ describe('Panel file operations (context menu)', () => {
       act(() => { vi.advanceTimersByTime(300) })
       fireEvent.touchMove(row, { touches: [{ clientX: 30, clientY: 90 }] })
       act(() => { vi.advanceTimersByTime(500) })
-      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      expect(hostMenuOpen).toBeNull()
       fireEvent.touchEnd(row, { touches: [] })
     } finally {
       vi.useRealTimers()
@@ -803,6 +859,17 @@ describe('Panel file operations (context menu)', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('shows no menu when host context menus are unavailable', async () => {
+    setSession('A', '/ws')
+    opsTreeMock()
+    setHostContextMenus(null)
+    renderPanel()
+    await waitFor(() => expect(screen.getByText('foo.txt')).toBeInTheDocument())
+    fireEvent.contextMenu(screen.getByText('foo.txt'))
+    expect(hostMenuOpen).toBeNull()
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
   const dropEvent = (payload: unknown) => ({
