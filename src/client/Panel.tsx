@@ -40,26 +40,26 @@ import {
  import { WHOLE_MAX } from './takeover'
  import type { ListResult, PeekResult, WsEntry } from './types'
  import { ChevronSvg, TabFolderSvg, GearSvg, iconFor } from './icons'
- import {
-   closeDrawer,
-   fetchAllFiles,
-   getActiveSessionId,
-   getBridge,
-   getEffectiveRoot,
-   getHostContextMenus,
-   getWorkspacesSvc,
-   invalidateFileCache,
-   setActiveRoot,
-   setCfg,
-   resetCfg,
-   setMenuHandlers,
-   useActiveCwd,
-   useActiveSessionId,
-   useEffectiveRoot,
-   type FlatFile,
-   type WsMenuAction,
-   type WsMenuTarget,
- } from './workspace'
+  import {
+    closeDrawer,
+    fetchAllFiles,
+    getActiveSessionId,
+    getBridge,
+    getEffectiveRoot,
+    getHostContextMenus,
+    getWorkspacesSvc,
+    invalidateFileCache,
+    setActiveRoot,
+    setCfg,
+    resetCfg,
+    setMenuHandlers,
+    useActiveCwd,
+    useActiveSessionId,
+    useEffectiveRoot,
+    type FlatFile,
+    type WsMenuAction,
+    type WsMenuTarget,
+  } from './workspace'
 // Delegates to store (single source of truth)
 // ---------- 右侧面板(顶部 Tab:文件 / 设置) ----------
 // 注意:DSH 0.2 起 slot 传空 props,不再注入 useSessions/useWorkspaces;
@@ -132,8 +132,8 @@ export function Panel(props: {
   } | null>(null)
   const gestureMenuRelRef = useRef<string | null>(null)
   const suppressClickRef = useRef(false)
+  const longPressManualOpenRef = useRef(false)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
-  const longPressPendingRef = useRef<{ entry: WsEntry; x: number; y: number } | null>(null)
   const clipboard = store.useClipboard()
   const dirsRef = useRef(dirs)
   dirsRef.current = dirs
@@ -424,7 +424,7 @@ export function Panel(props: {
     return { kind: 'dshwe-file-row', value: { root, entry: { ...entry, size: entry.size ?? null }, selected: selected.has(entry.rel) } }
   }
 
-  const openHostMenu = (target: WsEntry, clientX: number, clientY: number): boolean => {
+  const openHostMenu = (target: WsEntry, clientX: number, clientY: number, source = 'direct'): boolean => {
     const hostMenus = getHostContextMenus()
     const value = hostMenuTarget(target)
     if (!hostMenus || !value) return false
@@ -436,13 +436,24 @@ export function Panel(props: {
   const openMenuAt = (ev: React.MouseEvent, target: WsEntry | null): void => {
     ev.preventDefault()
     ev.stopPropagation()
-    // 手机浏览器会在长按时自己合成 contextmenu(约 400~600ms),与 500ms 长按菜单撞车。
-    // 触摸按压进行中(或紧随其后)吞掉合成事件:菜单只由长按计时统一弹出。
-    if (gestureRef.current !== null || suppressClickRef.current) return
+    // 手机上合成 contextmenu 常略早于我们的 500ms 计时器（实测 ~486ms）。不能吞掉它。
+    // 若计时器还在，说明这是有效长按的系统 contextmenu：提升为长按并放行打开（唯一打开路径）。
+    if (gestureRef.current !== null) {
+      const pending = gestureRef.current
+      clearTimeout(pending.timer)
+      gestureRef.current = null
+      gestureMenuRelRef.current = pending.entry.rel
+      suppressClickRef.current = true
+      vibrateArm()
+      // 不 return：继续走下面的 host 菜单打开
+    } else if (longPressManualOpenRef.current) {
+      // 计时器先到并已手动打开菜单；抑制后续合成 contextmenu，避免双开闪烁。
+      return
+    }
     const hostMenus = getHostContextMenus()
     if (!hostMenus) return
     if (target !== null) {
-      openHostMenu(target, ev.clientX, ev.clientY)
+      openHostMenu(target, ev.clientX, ev.clientY, 'contextmenu')
       return
     }
     if (root !== null) hostMenus.open({ kind: 'dshwe-tree-bg', value: { root } }, { x: ev.clientX, y: ev.clientY })
@@ -451,28 +462,30 @@ export function Panel(props: {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(15)
   }
 
-
-  // 手机浏览器没有右键:静止长按 500ms 弹菜单,明显移动取消(交给系统滚动),松手后的
-  // 合成 click 吞掉(预览只属于轻点)。 touch 不做拖拽/落点移动。
+  // 手机长按：浏览器 contextmenu 可能略早/略晚于 500ms。
+  // - contextmenu 先到：上面 promote 并由宿主 trigger 打开（不手动开）。
+  // - 计时器先到：手动开一次兜底，并标记 longPressManualOpenRef 以抑制后续 contextmenu 双开。
   const clearGesture = (): void => {
     const pending = gestureRef.current
     if (pending !== null) clearTimeout(pending.timer)
     gestureRef.current = null
-    longPressPendingRef.current = null
   }
   const onRowTouchStart = (ev: React.TouchEvent, entry: WsEntry): void => {
     if (ev.touches.length !== 1) return
     clearGesture()
     suppressClickRef.current = false
     gestureMenuRelRef.current = null
+    longPressManualOpenRef.current = false
     const x = ev.touches[0].clientX
     const y = ev.touches[0].clientY
     const timer = setTimeout(() => {
       if (gestureRef.current === null) return
-      // 达到长按阈值：仅标记待弹出，菜单在 touchend 打开，避免松手后被宿主/浏览器事件关闭。
-      longPressPendingRef.current = { entry, x, y }
+      gestureRef.current = null
       gestureMenuRelRef.current = entry.rel
+      suppressClickRef.current = true
+      longPressManualOpenRef.current = true
       vibrateArm()
+      openHostMenu(entry, x, y, 'longpress-timer')
     }, 500)
     gestureRef.current = { timer, x, y, entry }
   }
@@ -484,29 +497,21 @@ export function Panel(props: {
       clearGesture()
       suppressClickRef.current = false
       gestureMenuRelRef.current = null
+      longPressManualOpenRef.current = false
     }
   }
   const onRowTouchEnd = (): void => {
     const pending = gestureRef.current
     if (pending !== null) clearTimeout(pending.timer)
     gestureRef.current = null
-    const menu = longPressPendingRef.current
-    longPressPendingRef.current = null
-    if (menu !== null) {
-      suppressClickRef.current = true
-      if (!selected.has(menu.entry.rel)) {
-        setSelected(new Set([menu.entry.rel]))
-        setSelAnchor(menu.entry.rel)
-      }
-      setOpError(null)
-      setTimeout(() => {
-        openHostMenu(menu.entry, menu.x, menu.y)
-        setTimeout(() => { suppressClickRef.current = false; gestureMenuRelRef.current = null }, 350)
-      }, 30)
+    if (gestureMenuRelRef.current !== null) {
+      // 吞掉松手后的 click（预览）；保留一小段时间覆盖合成 contextmenu/click。
+      setTimeout(() => { suppressClickRef.current = false; gestureMenuRelRef.current = null; longPressManualOpenRef.current = false }, 700)
       return
     }
     suppressClickRef.current = false
     gestureMenuRelRef.current = null
+    longPressManualOpenRef.current = false
   }
 
   const startRename = (entry: WsEntry): void => {
@@ -917,7 +922,24 @@ export function Panel(props: {
           if (!selected.has(entry.rel)) { setSelected(new Set([entry.rel])); setSelAnchor(entry.rel) }
           return hostMenuTarget(entry) ?? hostTarget
         }, {
-          onContextMenu: () => { if (!selected.has(entry.rel)) { setSelected(new Set([entry.rel])); setSelAnchor(entry.rel) } },
+          onContextMenu: (ev: React.MouseEvent) => {
+            if (!selected.has(entry.rel)) { setSelected(new Set([entry.rel])); setSelAnchor(entry.rel) }
+            // 计时器还在时浏览器合成了 contextmenu：提升为长按并放行给宿主 trigger 打开（唯一打开路径）。
+            if (gestureRef.current !== null) {
+              const pending = gestureRef.current
+              clearTimeout(pending.timer)
+              gestureRef.current = null
+              gestureMenuRelRef.current = pending.entry.rel
+              suppressClickRef.current = true
+              vibrateArm()
+              return
+            }
+            // 计时器已先触发并手动打开菜单：阻断后续合成 contextmenu，避免双开闪烁。
+            if (longPressManualOpenRef.current) {
+              ev.preventDefault()
+              return
+            }
+          },
           onKeyDown: (ev: React.KeyboardEvent) => {
             if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (isDir) toggle(entry.rel); else openPreview(entry) }
             else if (ev.key === '@' || ev.key === 'i') { ev.preventDefault(); insertMarker(entry) }
@@ -931,7 +953,7 @@ export function Panel(props: {
           else if ((ev.key === 'ContextMenu' || (ev.key === 'F10' && ev.shiftKey)) && hostMenus) {
             ev.preventDefault(); ev.stopPropagation()
             const r = (ev.currentTarget as HTMLElement).getBoundingClientRect()
-            openHostMenu(entry, r.left + 12, r.bottom)
+            openHostMenu(entry, r.left + 12, r.bottom, 'keyboard')
           }
         },
       }

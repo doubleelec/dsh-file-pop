@@ -145,3 +145,4 @@ export interface HostContextMenusLike {
 let hostContextMenus: HostContextMenusLike | null = null
 export function setHostContextMenus(v: HostContextMenusLike | null): void { hostContextMenus = v }
 export function getHostContextMenus(): HostContextMenusLike | null { return hostContextMenus }
+
