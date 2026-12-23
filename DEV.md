@@ -128,64 +128,23 @@ with `npm config get '@doubleelec:registry'`; without it, downstream `npm view`
 silently reads the stale mirror. Keep passing `--registry` explicitly on
 publish anyway as belt-and-suspenders.
 
-**Never ask the user for an OTP / 2FA code.** When the stored token has
-expired (`npm whoami` returns 401), the smooth path is a visible
-interactive terminal running `npm login` (web auth): the browser opens,
-the user signs in / authorizes there, and the new token is written back
-to `~/.npmrc` — no OTP is ever typed or collected. If that still fails,
-say so and stop; never ask for a code, never run `npm login` from inside
-the sandbox (its auth URL is masked and the flow always fails there).
-When publishing from inside the DSH sandbox, point the cache at the
-repo's `.tmp` (`$env:npm_config_cache = "$PWD/.tmp/npm-cache"` in that
-pwsh call) or the user-level cache write is refused by the sandbox.
-
-Reflecting on the two consecutive releases going out, the smoothest path
-is to run publish from a **user-visible interactive terminal window**
-(second 0.13.3 and 0.13.15 both went this way): `npm publish` prints
-npm's web-auth URL, the browser completes authorization, and the same
-process continues and publishes. From inside the sandboxed shell the
-identical step fails with `EOTP` and the auth URL renders as `***`
-(log redaction) — the user cannot open it, and retrying from the
-sandbox never succeeds. So: sandbox `npm publish` is not a publish
-channel at all.
-
-**With a publish token, the agent can publish fully unattended.** Store a
-Granular Access Token (scope `@doubleelec`, read+write, 2FA bypass if
-available) in the user-level `~/.npmrc` as
-`//registry.npmjs.org/:_authToken=...` once. Then every release is just:
-
-1. Bump `package.json` / `manifest.json` / `dsh.plugin.json`, finalize
-   `CHANGELOG.md`, `npm run build`, `npm run typecheck`, `npm test`.
-2. Run `npm whoami --registry=https://registry.npmjs.org/` (must print
-   `doubleelec`; never print the token itself).
-3. Run `npm publish --tag alpha --registry=https://registry.npmjs.org/`
-   from the sandbox shell (set `npm_config_cache=$PWD/.tmp/npm-cache`).
-   No terminal window or browser step is needed.
-4. Poll the registry (`npm view ... dist-tags versions --prefer-online`).
-
-Without a token (401 from `whoami`), fall back to the interactive recipe:
-write a one-shot script under `.tmp/`, launch it with `Start-Process pwsh
--NoExit -ExecutionPolicy Bypass -File .tmp/<script>.ps1`, open the printed
-login/auth URL with `Start-Process '<url>'`, and have the user complete
-browser authorization (plus any human check). Never collect an OTP.
-
-Propagation observed (2026-12-14, 0.13.15): the new version appears in
-`versions` within minutes, but `dist-tags.latest` lagged several minutes
-behind; confirm on the version list first, then the dist-tag, and only
-then report done. Do not re-publish while waiting — a duplicate publish
-attempt errors on version conflict and tells you nothing new.
+Authentication is a one-time setup: log in with `npm login
+--registry=https://registry.npmjs.org/` (browser authorization; complete any
+2FA / human check there), or store a Granular Access Token in the user-level
+`.npmrc` (see `AGENTS.md` for the token setup). Never type an OTP into a
+shared log.
 
 ```powershell
 cd <repo>
 
-# 1) verify identity (stored login; on 401 use the visible npm login
-#    window above — never collect an OTP)
+# 1) verify identity
 npm whoami --registry=https://registry.npmjs.org/
 
 # 2) sync versions (package.json / dsh.plugin.json / manifest.json),
 #    finalize CHANGELOG, verify
 npm run build
 npm run typecheck
+npm test
 
 # 3) VERIFY first, routed by change kind (see Test routing above):
 #    host changes: :3090 then :3080 (install + restart) — both must pass
@@ -198,18 +157,19 @@ npm publish --tag alpha --registry=https://registry.npmjs.org/
 # npm dist-tag add @doubleelec/dsh-file-pop@<version> latest --registry=https://registry.npmjs.org/
 
 # 5) verify propagation, then tag the source
-#    (versions list first, then dist-tags.latest; allow several minutes)
-npm view @doubleelec/dsh-workspace-explorer versions --json --registry=https://registry.npmjs.org/ --prefer-online
-npm view @doubleelec/dsh-workspace-explorer dist-tags.latest --registry=https://registry.npmjs.org/ --prefer-online
-git tag v0.13.15
-git push origin v0.13.15
+#    (versions list first, then dist-tags.alpha; allow several minutes)
+npm view @doubleelec/dsh-file-pop versions --json --registry=https://registry.npmjs.org/ --prefer-online
+npm view @doubleelec/dsh-file-pop dist-tags.alpha --registry=https://registry.npmjs.org/ --prefer-online
+git tag v<version>
+git push origin v<version>
 ```
 
 Notes: version numbers stay in sync across `package.json` / `dsh.plugin.json` /
-`manifest.json` (+ CHANGELOG). Package contents: `lib/` + `dsh.plugin.json` +
+`manifest.json` (+ CHANGELOG, and the assertion in
+`test/SettingsView.test.tsx`). Package contents: `lib/` + `dsh.plugin.json` +
 `manifest.json` + scripts/docs (see `files` in `package.json`). A bad publish
 can be undone within 72h:
-`npm unpublish @doubleelec/dsh-workspace-explorer@<version> --registry=https://registry.npmjs.org/`.
+`npm unpublish @doubleelec/dsh-file-pop@<version> --registry=https://registry.npmjs.org/`.
 
 ## Project structure
 

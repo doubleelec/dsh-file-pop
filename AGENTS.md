@@ -16,7 +16,21 @@ Test routing by change kind: **host-affecting changes** (`src/index.ts`, routes/
 
 ## Publishing to npm
 
-Default dist-tag is `alpha`, not `latest`. Release verification is a four-step gate, in order, none skippable: (1) verified on the dev profile (3090); (2) verified on this machine's web profile (3080); (3) published to `alpha` (`npm publish --tag alpha`); (4) installed and verified in a remote real environment. Only then promote to `latest` (`npm dist-tag add @doubleelec/dsh-file-pop@<version> latest`) on explicit user instruction. A direct-to-`latest` release exposed every user to bugs before verification (e.g. 0.14.0 `duplicate exact route` on reload, fixed in 0.14.1). Full release path: see `DEV.md` “Publishing to npm”.
+Default dist-tag is `alpha`, not `latest`. Release verification is a four-step gate, in order, none skippable: (1) verified on the dev profile (3090); (2) verified on this machine's web profile (3080); (3) published to `alpha` (`npm publish --tag alpha`); (4) installed and verified in a remote real environment. Only then promote to `latest` (`npm dist-tag add @doubleelec/dsh-file-pop@<version> latest`) on explicit user instruction. A direct-to-`latest` release exposed every user to bugs before verification (e.g. 0.14.0 `duplicate exact route` on reload, fixed in 0.14.1). General release process and test routing: see `DEV.md` “Publishing to npm”.
+
+### Unattended publish (preferred)
+
+A Granular Access Token (scope `@doubleelec`, read+write, 2FA bypass when offered) lives in the user-level `~/.npmrc` as `//registry.npmjs.org/:_authToken=...`; with it the whole release runs inside the sandbox, no terminal window or browser step.
+
+1. **Identity**: run `npm whoami --registry=https://registry.npmjs.org/`; it must print `doubleelec`. Never print, echo or commit the token. On `401`, stop and use the interactive fallback below.
+2. **Prepare**: bump `package.json` / `manifest.json` / `dsh.plugin.json` together, finalize `CHANGELOG.md`, then `npm run build`, `npm run typecheck`, `npm test`; all must pass. Also update the version assertion in `test/SettingsView.test.tsx`.
+3. **Publish**: set `$env:npm_config_cache = "$PWD/.tmp/npm-cache"` in the same pwsh call, then `npm publish --tag alpha --registry=https://registry.npmjs.org/`. The registry write is the only network step.
+4. **Confirm propagation**: poll `npm view @doubleelec/dsh-file-pop versions --json --registry=https://registry.npmjs.org/ --prefer-online` first, then `dist-tags.alpha`. The version list updates before the dist-tag; never re-publish while waiting (a duplicate attempt only errors on conflict).
+5. **Record**: commit the release prep, tag `v<version>`, and push the branch and tag to both remotes.
+
+### Interactive fallback (no usable token)
+
+Sandbox `npm publish` cannot complete web auth: the auth URL is redacted (`***`) and the attempt ends in `EOTP`. Write a one-shot script under `.tmp/` (set the cache env var, `cd` to the repo, run `npm whoami`; if `401` run `npm login`; then `npm publish --tag alpha`), launch it with `Start-Process pwsh -NoExit -ExecutionPolicy Bypass -File .tmp/<script>.ps1`, open any printed login/auth URL with `Start-Process '<url>'`, and let the user complete browser authorization (including any human check). Never ask for an OTP or type one. Then poll the registry as in step 4.
 
 ## Python / pytest
 

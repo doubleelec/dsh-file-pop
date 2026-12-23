@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.16.3] - 2026-12-23
+
+- **发布流程文档整理** — 全自动发布(token)步骤写进 AGENTS.md;DEV.md 只保留通用发布流程(人机都可查),并同步发布辅助脚本(去掉暂停、版本动态读取)。/ Split release docs: token-based unattended publish lives in AGENTS.md, while DEV.md keeps the generic release process; publish helper scripts drop the pause and read the version dynamically.
+
 ## [0.16.2] - 2026-12-23
 
 - **宿主右键菜单稳定化** — 文件/目录右键菜单改为宿主 contextMenus 优先；目录行与空白处保留“粘贴”，文件行不再显示“粘贴”。去掉行尾“三点”按钮与底部“已选/插入所选/清除”选择栏，避免误触与无效入口。/ Stabilized context menus on host contextMenus: paste remains on folders/blank area but is removed from file rows; removed row "more" buttons and the unused selection bar.
