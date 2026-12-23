@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-23
+
+- **宿主右键菜单稳定化** — 文件/目录右键菜单改为宿主 contextMenus 优先；目录行与空白处保留“粘贴”，文件行不再显示“粘贴”。去掉行尾“三点”按钮与底部“已选/插入所选/清除”选择栏，避免误触与无效入口。/ Stabilized context menus on host contextMenus: paste remains on folders/blank area but is removed from file rows; removed row "more" buttons and the unused selection bar.
+- **手机长按菜单修复** — 实机日志确认移动端合成 contextmenu 可能略早于 500ms 计时器；提前到达时不再拦截，而是提升为长按并放行宿主菜单打开，同时吞掉松手后的 click 防止误触预览；计时器先到时兜底手动打开并抑制后续重复 contextmenu。/ Fixed mobile long-press menu using device logs: when the synthetic contextmenu arrives slightly before the 500ms timer, promote it to a valid long-press and let the host menu open; suppress the follow-up click to avoid accidental preview, and fallback to a timer-open when no contextmenu arrives.
+
 ## [0.16.1] - 2026-12-21
 
 - **右键菜单定位/点击修复** — 菜单改为 portal 到 document.body，并用视口坐标固定定位，避免桌面端菜单被弹窗裁切或显示在窗口底部；点击菜单项时不再误触发抽屉外部点击关闭。/ Fixed context menu positioning/click handling: menu is portaled to document.body with viewport-fixed positioning so it is not clipped or shown at the bottom on desktop, and menu clicks no longer close the drawer via outside-click handling.
