@@ -1,7 +1,9 @@
 @echo off
-cd /d "D:\Users\Elec\Documents\dsh-plugins-workspace\dsh-file-pop"
-echo === Publishing @doubleelec/dsh-file-pop (latest) ===
+setlocal
+cd /d "%~dp0.."
+for /f "USEBACKQ delims=" %%v in (`node -p "require('./package.json').version"`) do set "VER=%%v"
+echo === Publishing @doubleelec/dsh-file-pop@%VER% (latest) ===
 npm publish --registry https://registry.npmjs.org --cache .\.npmcache
 echo.
-echo === Done. Press any key to close. ===
-pause >nul
+echo === Done (exit %ERRORLEVEL%). ===
+exit /b %ERRORLEVEL%

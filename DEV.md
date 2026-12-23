@@ -149,16 +149,25 @@ identical step fails with `EOTP` and the auth URL renders as `***`
 sandbox never succeeds. So: sandbox `npm publish` is not a publish
 channel at all.
 
-Agent-assisted recipe (works from a DSH session): write a one-shot script
-under `.tmp/` (set `npm_config_cache=$PWD/.tmp/npm-cache`, `cd` to repo,
-run `npm whoami`; if 401 run `npm login`; then run `npm publish --tag
-alpha --registry=https://registry.npmjs.org/`; write exit code/log),
-launch it with `Start-Process pwsh -NoExit -ExecutionPolicy Bypass -File
-.tmp/<script>.ps1`. If npm prints a web-auth/login URL that is not
-auto-opened, open it with `Start-Process '<url>'`. The user only needs
-to complete browser authorization (and press Enter to close the window).
-Then poll the registry from the agent side (`npm view ... dist-tags
-versions --prefer-online`).
+**With a publish token, the agent can publish fully unattended.** Store a
+Granular Access Token (scope `@doubleelec`, read+write, 2FA bypass if
+available) in the user-level `~/.npmrc` as
+`//registry.npmjs.org/:_authToken=...` once. Then every release is just:
+
+1. Bump `package.json` / `manifest.json` / `dsh.plugin.json`, finalize
+   `CHANGELOG.md`, `npm run build`, `npm run typecheck`, `npm test`.
+2. Run `npm whoami --registry=https://registry.npmjs.org/` (must print
+   `doubleelec`; never print the token itself).
+3. Run `npm publish --tag alpha --registry=https://registry.npmjs.org/`
+   from the sandbox shell (set `npm_config_cache=$PWD/.tmp/npm-cache`).
+   No terminal window or browser step is needed.
+4. Poll the registry (`npm view ... dist-tags versions --prefer-online`).
+
+Without a token (401 from `whoami`), fall back to the interactive recipe:
+write a one-shot script under `.tmp/`, launch it with `Start-Process pwsh
+-NoExit -ExecutionPolicy Bypass -File .tmp/<script>.ps1`, open the printed
+login/auth URL with `Start-Process '<url>'`, and have the user complete
+browser authorization (plus any human check). Never collect an OTP.
 
 Propagation observed (2026-12-14, 0.13.15): the new version appears in
 `versions` within minutes, but `dist-tags.latest` lagged several minutes
