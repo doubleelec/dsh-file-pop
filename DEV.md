@@ -147,15 +147,24 @@ process continues and publishes. From inside the sandboxed shell the
 identical step fails with `EOTP` and the auth URL renders as `***`
 (log redaction) — the user cannot open it, and retrying from the
 sandbox never succeeds. So: sandbox `npm publish` is not a publish
-channel at all; launch the visible window (a one-shot script that
-`cd`s to the repo, sets the cache env var, publishes, prints the exit
-code, and waits for Enter), tell the user to authorize in the browser,
-then poll the registry from the agent side. Propagation observed
-(2026-12-14, 0.13.15): the new version appears in `versions` within
-minutes, but `dist-tags.latest` lagged several minutes behind; confirm
-on the version list first, then the dist-tag, and only then report
-done. Do not re-publish while waiting — a duplicate publish attempt
-errors on version conflict and tells you nothing new.
+channel at all.
+
+Agent-assisted recipe (works from a DSH session): write a one-shot script
+under `.tmp/` (set `npm_config_cache=$PWD/.tmp/npm-cache`, `cd` to repo,
+run `npm whoami`; if 401 run `npm login`; then run `npm publish --tag
+alpha --registry=https://registry.npmjs.org/`; write exit code/log),
+launch it with `Start-Process pwsh -NoExit -ExecutionPolicy Bypass -File
+.tmp/<script>.ps1`. If npm prints a web-auth/login URL that is not
+auto-opened, open it with `Start-Process '<url>'`. The user only needs
+to complete browser authorization (and press Enter to close the window).
+Then poll the registry from the agent side (`npm view ... dist-tags
+versions --prefer-online`).
+
+Propagation observed (2026-12-14, 0.13.15): the new version appears in
+`versions` within minutes, but `dist-tags.latest` lagged several minutes
+behind; confirm on the version list first, then the dist-tag, and only
+then report done. Do not re-publish while waiting — a duplicate publish
+attempt errors on version conflict and tells you nothing new.
 
 ```powershell
 cd <repo>
