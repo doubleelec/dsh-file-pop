@@ -765,7 +765,7 @@ export function Panel(props: {
     const suffix = menu.startLine !== null
       ? (menu.endLine !== null && menu.endLine !== menu.startLine ? `-L${menu.startLine}-L${menu.endLine}` : `-L${menu.startLine}`)
       : `-snippet-${Date.now()}`
-    const rel = `.dsh-file-pop/snippets/${safeName}${suffix}.txt`
+    const rel = `.tmp/dsh-file-pop/snippets/${safeName}${suffix}.txt`
     const header = `# ${preview.entry.name}${menu.startLine !== null ? `:${menu.startLine}${menu.endLine !== null && menu.endLine !== menu.startLine ? `-${menu.endLine}` : ''}` : ''}\n\n`
     const res = await api<{ ok: boolean; error?: string }>('write', { root: shareRoot, rel, content: header + menu.text })
     if (!res.ok) {
