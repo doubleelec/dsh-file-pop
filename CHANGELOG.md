@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-- **预览分享入口** — 文件预览顶部工具栏新增“插入到对话”（插入当前文件 @引用），移除底部“插入内容/插入引用”工具栏；在文本源码预览中选中文字后右键可“插入选中内容到对话”，会按“文件名+行号”写入临时片段文件并插入 @引用（渲染视图选中则按片段文件插入）。/ Preview sharing: added top-toolbar "Insert into chat" for the current file @reference, removed the bottom insert-content toolbar, and added selection sharing that writes a named line-range snippet file and inserts its @reference.
+## [0.16.4] - 2026-12-25
+
+- **预览分享与选中片段插入** — 预览顶部工具栏新增“插入到对话”（插入当前文件 @引用），移除底部“插入内容/插入引用”工具栏；文本源码预览选中文字后右键可“插入选中内容到对话”，按“文件名+行号”写入 `.tmp` 临时片段文件并插入 @引用。/ Preview share and selection snippets: added top-toolbar "Insert into chat" for the current file @reference, removed the bottom insert-content toolbar, and added selection sharing that writes a named line-range snippet file under `.tmp` and inserts its @reference.
 
 ## [0.16.3] - 2026-12-23
 

@@ -58,6 +58,6 @@ describe('SettingsView', () => {
 
   it('shows version from package.json', () => {
     render(React.createElement(SettingsView))
-    expect(document.body.textContent).toContain('0.16.3')
+    expect(document.body.textContent).toContain('0.16.4')
   })
 })
