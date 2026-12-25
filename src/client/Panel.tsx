@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
   import { displayPath, fmtSize, mediaTypeOf, rootFromEntryPath, sameRootPath, visibleEntries } from './format'
 import { decideDrop } from './gesture'
 import { MARKER } from './workspace'
@@ -122,8 +123,10 @@ export function Panel(props: {
   // 右键文件操作:行内改名状态与上一次失败原因（菜单由宿主 contextMenus 提供）。
   const [renaming, setRenaming] = useState<{ rel: string; value: string } | null>(null)
   const [opError, setOpError] = useState<string | null>(null)
+  const [selectionMenu, setSelectionMenu] = useState<{ x: number; y: number; text: string } | null>(null)
   const panelRootRef = useRef<HTMLDivElement | null>(null)
   const renameCommitGuardRef = useRef(false)
+  const selectionMenuRef = useRef<HTMLDivElement | null>(null)
   const gestureRef = useRef<{
     timer: ReturnType<typeof setTimeout>
     x: number
@@ -701,6 +704,27 @@ export function Panel(props: {
     clearPreviewOpenRequest(req.seq)
     openPreview({ name: req.name, type: 'file', path: `${root.replace(/\/+$/, '')}/${req.rel}`, rel: req.rel, size: null })
   }, [root, loadPreviewPage, dispatchPanel, sessionId])
+  useEffect(() => { setSelectionMenu(null) }, [preview?.entry.rel, preview?.page, preview?.mode])
+
+  useEffect(() => {
+    if (!selectionMenu) return
+    const onDown = (ev: MouseEvent): void => {
+      const t = ev.target as Node | null
+      if (t && selectionMenuRef.current?.contains(t)) return
+      setSelectionMenu(null)
+    }
+    const onKey = (ev: KeyboardEvent): void => { if (ev.key === 'Escape') setSelectionMenu(null) }
+    const onScroll = (): void => setSelectionMenu(null)
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    window.addEventListener('scroll', onScroll, true)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+      window.removeEventListener('scroll', onScroll, true)
+    }
+  }, [selectionMenu])
+
   useEffect(() => {
     const off = subscribePreviewOpen(consumeOpenRequest)
     const latest = getLatestPreviewOpenRequest()
@@ -719,6 +743,29 @@ export function Panel(props: {
     if (!res.ok || res.content == null) return
     const b = getBridge()
     if (b) b.insert(res.content)
+  }
+
+  const shareSelection = (): void => {
+    if (!selectionMenu) return
+    const b = getBridge()
+    if (!b) { setSelectionMenu(null); return }
+    b.insert(selectionMenu.text)
+    setSelectionMenu(null)
+  }
+
+  const onPreviewContextMenu = (ev: React.MouseEvent): void => {
+    if (!preview || preview.loading || preview.error || !preview.data || preview.data.binary) return
+    // Only for text preview modes (source/markdown render/plain pre). Ignore html iframe.
+    const sel = window.getSelection?.()
+    const text = sel?.toString() ?? ''
+    if (!text.trim()) return
+    const anchor = sel?.anchorNode as Node | null
+    const focus = sel?.focusNode as Node | null
+    const host = ev.currentTarget as HTMLElement
+    if ((anchor && !host.contains(anchor)) || (focus && !host.contains(focus))) return
+    ev.preventDefault()
+    ev.stopPropagation()
+    setSelectionMenu({ x: ev.clientX, y: ev.clientY, text })
   }
 
   // ---------- 编辑模式 ----------
@@ -1100,12 +1147,12 @@ export function Panel(props: {
     } else if (mdRendered && mdView === 'rendered') {
       // 不在渲染中写 previewState:切会话的过渡渲染可能仍持有旧会话的 preview
       // 对象,此时写入会把 A 的引用落入 B 的桶。恢复记忆在 openPreview/恢复时写。
-      contentArea = <div className={C('dshwe-md')} style={{ fontSize: `${fontScale}em` }} onScroll={(e) => { previewScrollRef.current = e.currentTarget.scrollTop }}>{renderMdBlocks(parseMarkdown(d?.content ?? ''), preview.entry.rel, { root: previewRootRender ?? '', mdRel: preview.entry.rel })}</div>
+      contentArea = <div className={C('dshwe-md')} style={{ fontSize: `${fontScale}em` }} onScroll={(e) => { previewScrollRef.current = e.currentTarget.scrollTop }} onContextMenu={onPreviewContextMenu}>{renderMdBlocks(parseMarkdown(d?.content ?? ''), preview.entry.rel, { root: previewRootRender ?? '', mdRel: preview.entry.rel })}</div>
     } else if (htmlRendered && htmlView === 'rendered') {
       // 简单 HTML 渲染:sandbox 空(禁脚本/同源/表单/顶层跳转)只做静态展示,无清洗器依赖
       contentArea = <iframe className={C('dshwe-html')} sandbox="" srcDoc={d?.content ?? ''} title={preview.entry.name} referrerPolicy="no-referrer" />
     } else {
-      contentArea = <pre className={C('dshwe-preview-pre')} style={{ fontSize: `${fontScale}em` }} onScroll={(e) => { previewScrollRef.current = e.currentTarget.scrollTop }}>{d?.content ?? ''}</pre>
+      contentArea = <pre className={C('dshwe-preview-pre')} style={{ fontSize: `${fontScale}em` }} onScroll={(e) => { previewScrollRef.current = e.currentTarget.scrollTop }} onContextMenu={onPreviewContextMenu}>{d?.content ?? ''}</pre>
     }
 
     pv = (
@@ -1156,6 +1203,9 @@ export function Panel(props: {
                 </button>
               ) : null}
               {canEdit ? <button type="button" className={C('dshwe-prevbtn')} onClick={() => void enterEditMode()}>{tr('edit')}</button> : null}
+              <button type="button" className={C('dshwe-icobtn')} onClick={() => insertMarker(preview.entry)} title={tr('share.file.tip')} aria-label={tr('share.file')}>
+                <svg viewBox="0 0 16 16" width={13} height={13} aria-hidden="true"><path d="M6 3.5 2.5 3.5 2.5 13.5 12.5 13.5 12.5 10" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/><path d="M8.5 2.5 13.5 2.5 13.5 7.5M13.5 2.5 7 9" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              </button>
               <button type="button" className={C('dshwe-icobtn')} onClick={() => {
                 setPreview(null); /*clearSavedPreview(sessionId, root)*/
                 // 关闭外部预览同样回到工作区文件页(与「文件」tab 同逻辑)
@@ -1173,7 +1223,7 @@ export function Panel(props: {
         {contentArea}
         {!isEdit ? (
           <div className={C('dshwe-preview-actions')}>
-            <button type="button" className={C('dshwe-prevbtn')} onClick={() => insertMarker(preview.entry)}>{tr('btn.ref')}</button>
+            <button type="button" className={C('dshwe-prevbtn')} onClick={() => insertMarker(preview.entry)} title={tr('share.file.tip')}>{tr('share.file')}</button>
             <button type="button" className={C('dshwe-prevbtn')} disabled={!canInline}
               title={canInline ? tr('btn.content.tip') : tr('btn.content.no')} onClick={() => void insertContent()}>{tr('btn.content')}</button>
           </div>
@@ -1277,6 +1327,12 @@ export function Panel(props: {
       ) : tab === 'preview' ? (
         <div className={C('dshwe-tabbody')}>{pv ?? <div className={C('dshwe-empty')}><div className={C('dshwe-empty-ico')}><svg viewBox="0 0 16 16" width={17} height={17} aria-hidden="true"><path d="M1.5 8s2.6-4.5 6.5-4.5S14.5 8 14.5 8 11.9 12.5 8 12.5 1.5 8 1.5 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z" fill="none" stroke="currentColor" strokeWidth={1.3} strokeLinejoin="round" /></svg></div><div>{tr('preview.empty')}</div></div>}</div>
       ) : <div className={C('dshwe-tabbody')}><SettingsView onChange={setCfg} onReset={resetCfg} /></div>}
+      {selectionMenu && typeof document !== 'undefined' ? createPortal(
+        <div ref={selectionMenuRef} className={C('dshwe-menu')} data-dshwe-menu="" role="menu" style={{ position: 'fixed', left: Math.max(8, Math.min(selectionMenu.x, window.innerWidth - 180)), top: Math.max(8, Math.min(selectionMenu.y, window.innerHeight - 80)), zIndex: 2147483000 }}>
+          <button type="button" role="menuitem" onClick={shareSelection}>{tr('share.selection')}</button>
+        </div>,
+        document.body,
+      ) : null}
     </div>
   )
 }

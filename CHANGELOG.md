@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **预览分享入口** — 文件预览头部/操作区新增“分享文件”按钮，可一键把当前文件 @引用 插入会话输入框；文本预览中选中文字后右键可“分享选中文本”到会话输入框。/ Preview sharing: added a "Share file" action to insert the current file @reference into chat input, and a text-selection context menu action to insert selected preview text into chat input.
+
 ## [0.16.3] - 2026-12-23
 
 - **发布流程文档整理** — 全自动发布(token)步骤写进 AGENTS.md;DEV.md 只保留通用发布流程(人机都可查),并同步发布辅助脚本(去掉暂停、版本动态读取)。/ Split release docs: token-based unattended publish lives in AGENTS.md, while DEV.md keeps the generic release process; publish helper scripts drop the pause and read the version dynamically.
