@@ -123,7 +123,7 @@ export function Panel(props: {
   // 右键文件操作:行内改名状态与上一次失败原因（菜单由宿主 contextMenus 提供）。
   const [renaming, setRenaming] = useState<{ rel: string; value: string } | null>(null)
   const [opError, setOpError] = useState<string | null>(null)
-  const [selectionMenu, setSelectionMenu] = useState<{ x: number; y: number; text: string } | null>(null)
+  const [selectionMenu, setSelectionMenu] = useState<{ x: number; y: number; text: string; startLine: number | null; endLine: number | null } | null>(null)
   const panelRootRef = useRef<HTMLDivElement | null>(null)
   const renameCommitGuardRef = useRef(false)
   const selectionMenuRef = useRef<HTMLDivElement | null>(null)
@@ -733,24 +733,47 @@ export function Panel(props: {
   }, [consumeOpenRequest])
   const previewPrev = (): void => { if (preview && preview.page > 0 && !preview.loading) void loadPreviewPage(preview.entry, preview.page - 1) }
   const previewNext = (): void => { if (preview && preview.data?.hasMore && !preview.loading) void loadPreviewPage(preview.entry, preview.page + 1) }
-  // 「插入内容」:小文件(≤32KB)整文件取回
-  const insertContent = async (): Promise<void> => {
-    if (!preview || preview.loading || preview.error || !preview.data || root === null) return
-    const d = preview.data
-    if (d.binary || (d.size ?? 0) > 32768) return
-    const pRoot = previewRoot ?? root
-    const res = await api<PeekResult>('peek', { root: pRoot, rel: preview.entry.rel, whole: true })
-    if (!res.ok || res.content == null) return
-    const b = getBridge()
-    if (b) b.insert(res.content)
+
+  const selectionLineRange = (container: HTMLElement, text: string): { start: number; end: number } | null => {
+    const sel = window.getSelection?.()
+    if (!sel || sel.rangeCount === 0) return null
+    const range = sel.getRangeAt(0)
+    if (!container.contains(range.startContainer) || !container.contains(range.endContainer)) return null
+    const preRange = range.cloneRange()
+    preRange.selectNodeContents(container)
+    preRange.setEnd(range.startContainer, range.startOffset)
+    const before = preRange.toString()
+    const selected = range.toString() || text
+    const base = (preview?.data?.startLine ?? 0) + 1
+    const start = base + (before.match(/\n/g)?.length ?? 0)
+    const end = start + Math.max(0, (selected.match(/\n/g)?.length ?? 0))
+    return { start, end }
   }
 
-  const shareSelection = (): void => {
-    if (!selectionMenu) return
-    const b = getBridge()
-    if (!b) { setSelectionMenu(null); return }
-    b.insert(selectionMenu.text)
+  const shareSelection = async (): Promise<void> => {
+    const menu = selectionMenu
+    if (!menu || !preview) { setSelectionMenu(null); return }
     setSelectionMenu(null)
+    const b = getBridge()
+    if (!b) return
+    const shareRoot = previewRoot ?? root
+    if (!shareRoot) {
+      b.insert(menu.text)
+      return
+    }
+    const safeName = preview.entry.name.replace(/[\\/:*?"<>|]/g, '_')
+    const suffix = menu.startLine !== null
+      ? (menu.endLine !== null && menu.endLine !== menu.startLine ? `-L${menu.startLine}-L${menu.endLine}` : `-L${menu.startLine}`)
+      : `-snippet-${Date.now()}`
+    const rel = `.dsh-file-pop/snippets/${safeName}${suffix}.txt`
+    const header = `# ${preview.entry.name}${menu.startLine !== null ? `:${menu.startLine}${menu.endLine !== null && menu.endLine !== menu.startLine ? `-${menu.endLine}` : ''}` : ''}\n\n`
+    const res = await api<{ ok: boolean; error?: string }>('write', { root: shareRoot, rel, content: header + menu.text })
+    if (!res.ok) {
+      b.insert(menu.text)
+      return
+    }
+    const ref = c.refStyle === 'relative' && shareRoot === cwd ? displayPath(rel) : displayPath(`${shareRoot.replace(/[\\/]+$/, '')}/${rel.replace(/^[\\/]+/, '')}`)
+    b.insert(`@${ref}`)
   }
 
   const onPreviewContextMenu = (ev: React.MouseEvent): void => {
@@ -765,7 +788,9 @@ export function Panel(props: {
     if ((anchor && !host.contains(anchor)) || (focus && !host.contains(focus))) return
     ev.preventDefault()
     ev.stopPropagation()
-    setSelectionMenu({ x: ev.clientX, y: ev.clientY, text })
+    const isSourceView = host.tagName.toLowerCase() === 'pre'
+    const range = isSourceView ? selectionLineRange(host, text) : null
+    setSelectionMenu({ x: ev.clientX, y: ev.clientY, text, startLine: range?.start ?? null, endLine: range?.end ?? null })
   }
 
   // ---------- 编辑模式 ----------
@@ -1116,7 +1141,6 @@ export function Panel(props: {
   if (preview) {
     const d = preview.data
     const isEdit = preview.mode === 'edit'
-    const canInline = !preview.loading && !preview.error && !!d && !d.binary && mediaTypeOf(preview.entry.name) === undefined && (d.size ?? 0) <= 32768
     const canEdit = !preview.loading && !preview.error && !!d && !d.binary && mediaTypeOf(preview.entry.name) === undefined && (d.size ?? 0) <= WHOLE_MAX
     const metaBits: string[] = []
     if (preview.entry.size != null) metaBits.push(fmtSize(preview.entry.size))
@@ -1202,10 +1226,8 @@ export function Panel(props: {
                   {htmlView === 'rendered' ? tr('html.source') : tr('html.rendered')}
                 </button>
               ) : null}
+              <button type="button" className={C('dshwe-prevbtn')} onClick={() => insertMarker(preview.entry)} title={tr('share.file.tip')}>{tr('share.file')}</button>
               {canEdit ? <button type="button" className={C('dshwe-prevbtn')} onClick={() => void enterEditMode()}>{tr('edit')}</button> : null}
-              <button type="button" className={C('dshwe-icobtn')} onClick={() => insertMarker(preview.entry)} title={tr('share.file.tip')} aria-label={tr('share.file')}>
-                <svg viewBox="0 0 16 16" width={13} height={13} aria-hidden="true"><path d="M6 3.5 2.5 3.5 2.5 13.5 12.5 13.5 12.5 10" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/><path d="M8.5 2.5 13.5 2.5 13.5 7.5M13.5 2.5 7 9" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-              </button>
               <button type="button" className={C('dshwe-icobtn')} onClick={() => {
                 setPreview(null); /*clearSavedPreview(sessionId, root)*/
                 // 关闭外部预览同样回到工作区文件页(与「文件」tab 同逻辑)
@@ -1221,13 +1243,6 @@ export function Panel(props: {
           )}
         </div>
         {contentArea}
-        {!isEdit ? (
-          <div className={C('dshwe-preview-actions')}>
-            <button type="button" className={C('dshwe-prevbtn')} onClick={() => insertMarker(preview.entry)} title={tr('share.file.tip')}>{tr('share.file')}</button>
-            <button type="button" className={C('dshwe-prevbtn')} disabled={!canInline}
-              title={canInline ? tr('btn.content.tip') : tr('btn.content.no')} onClick={() => void insertContent()}>{tr('btn.content')}</button>
-          </div>
-        ) : null}
       </div>
     )
   }
@@ -1329,7 +1344,7 @@ export function Panel(props: {
       ) : <div className={C('dshwe-tabbody')}><SettingsView onChange={setCfg} onReset={resetCfg} /></div>}
       {selectionMenu && typeof document !== 'undefined' ? createPortal(
         <div ref={selectionMenuRef} className={C('dshwe-menu')} data-dshwe-menu="" role="menu" style={{ position: 'fixed', left: Math.max(8, Math.min(selectionMenu.x, window.innerWidth - 180)), top: Math.max(8, Math.min(selectionMenu.y, window.innerHeight - 80)), zIndex: 2147483000 }}>
-          <button type="button" role="menuitem" onClick={shareSelection}>{tr('share.selection')}</button>
+          <button type="button" role="menuitem" onClick={() => { void shareSelection() }}>{tr('share.selection')}</button>
         </div>,
         document.body,
       ) : null}

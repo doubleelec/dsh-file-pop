@@ -14,7 +14,8 @@
  * 不含 ''/./.. 段,任何文件读写都被约束在工作区根目录内,杜绝任意路径读取。
  */
 import { createReadStream } from 'node:fs'
-import { cp, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { cp, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import path from 'node:path'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import type { Context } from 'cordis'
 
@@ -628,6 +629,7 @@ export default {
                 }
               } catch { /* 文件不存在则允许写入(新建) */ }
             }
+            await mkdir(path.dirname(abs), { recursive: true })
             await writeFile(abs, content, 'utf-8')
             const info = await stat(abs)
             return writeJson(res, { ok: true, size: info.size })

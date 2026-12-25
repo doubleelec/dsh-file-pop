@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- **预览分享入口** — 文件预览头部/操作区新增“分享文件”按钮，可一键把当前文件 @引用 插入会话输入框；文本预览中选中文字后右键可“分享选中文本”到会话输入框。/ Preview sharing: added a "Share file" action to insert the current file @reference into chat input, and a text-selection context menu action to insert selected preview text into chat input.
+- **预览分享入口** — 文件预览顶部工具栏新增“插入到对话”（插入当前文件 @引用），移除底部“插入内容/插入引用”工具栏；在文本源码预览中选中文字后右键可“插入选中内容到对话”，会按“文件名+行号”写入临时片段文件并插入 @引用（渲染视图选中则按片段文件插入）。/ Preview sharing: added top-toolbar "Insert into chat" for the current file @reference, removed the bottom insert-content toolbar, and added selection sharing that writes a named line-range snippet file and inserts its @reference.
 
 ## [0.16.3] - 2026-12-23
 
